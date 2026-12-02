@@ -144,3 +144,31 @@ test("Pinterest: a Pin of the artwork that links to the song page", async () => 
   assert.equal(body.link, SHARE);
   assert.deepEqual(body.media_source, { source_type: "image_url", url: ART });
 });
+
+test("radio catalog: the dev-api fetches it through the AI relay (it has no internet in the VPC)", async () => {
+  const { fetchRadioCatalog } = await import("../services/dev-api-lambda/song-facts.mjs");
+  const URL_ = "https://fmexmp5o52.execute-api.us-east-1.amazonaws.com/default/stashbox-radio-api-dev/radio/songs";
+  let sent;
+  const songs = await fetchRadioCatalog(URL_, { functionName: "elettro-brand-os-dev-ai", lambdaSend: async (input) => {
+    sent = JSON.parse(Buffer.from(input.Payload).toString("utf8"));
+    return { Payload: Buffer.from(JSON.stringify({ ok: true, songs: [{ song_key: "a-b" }] })) };
+  } });
+  assert.deepEqual(sent, { action: "radio-catalog-v1", url: URL_ });
+  assert.deepEqual(songs, [{ song_key: "a-b" }]);
+  await assert.rejects(fetchRadioCatalog(URL_, { functionName: "f", lambdaSend: async () => ({ Payload: Buffer.from(JSON.stringify({ ok: false, error: "URL not allowed" })) }) }), /URL not allowed/);
+});
+
+test("AI relay radio-catalog-v1: only the Stashbox Radio song list, never throws", async () => {
+  const { handleEvent, catalogUrlAllowed } = await import("../services/ai-lambda/converse.mjs");
+  const URL_ = "https://fmexmp5o52.execute-api.us-east-1.amazonaws.com/default/stashbox-radio-api-dev/radio/songs";
+  assert.equal(catalogUrlAllowed(URL_, {}), true);
+  assert.equal(catalogUrlAllowed("https://evil.example.com/radio/songs", {}), false);
+  assert.equal(catalogUrlAllowed("http://fmexmp5o52.execute-api.us-east-1.amazonaws.com/default/stashbox-radio-api-dev/radio/songs", {}), false);
+  assert.equal(catalogUrlAllowed("https://fmexmp5o52.execute-api.us-east-1.amazonaws.com/default/stashbox-radio-api-dev/admin", {}), false);
+  const ok = await handleEvent({ action: "radio-catalog-v1", url: URL_ }, null, {}, async () => new Response(JSON.stringify({ songs: [{ song_key: "x" }] })));
+  assert.deepEqual(ok, { ok: true, songs: [{ song_key: "x" }] });
+  const bad = await handleEvent({ action: "radio-catalog-v1", url: "https://evil.example.com/radio/songs" }, null, {}, async () => { throw new Error("must not fetch"); });
+  assert.deepEqual(bad, { ok: false, error: "URL not allowed" });
+  const down = await handleEvent({ action: "radio-catalog-v1", url: URL_ }, null, {}, async () => new Response("x", { status: 502 }));
+  assert.equal(down.ok, false);
+});
