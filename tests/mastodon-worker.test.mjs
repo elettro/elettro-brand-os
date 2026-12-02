@@ -81,7 +81,7 @@ test("the tick claims only Mastodon placements, publishes, and reports success o
   };
   const out = await publishingTick({ callApi, find: async () => REC, send: async () => ({ id: "5", url: "https://m/5" }) });
   const claim = sent.find((p) => p.action === "claim-due-posts");
-  assert.deepEqual([claim.destination, claim.placements], ["mastodon", ["post", "carousel", "video"]]);
+  assert.deepEqual([claim.destination, claim.placements], ["mastodon", ["post", "carousel", "video", "songlink"]]);
   const finishes = sent.filter((p) => p.action === "finish-post");
   assert.equal(finishes.find((p) => p.id === "good").externalUrl, "https://m/5");
   assert.match(finishes.find((p) => p.id === "bad").error, /mention/);

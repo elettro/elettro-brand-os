@@ -3,12 +3,15 @@
 //   plan-week                preview (default) or apply a Mon–Sun plan as ScheduledPost rows
 //   approve-week             flip a week's planned posts to approved in one action
 //   plan-month/approve-month the same for 4 consecutive weeks (Stashbox's approval unit)
-import { planWeek, resolvePlannerSettings, songKeyOf, nextWeekStart, ymdInTimeZone, addDaysToYmd, localDateTimeToUtc, PLANNER_VERSION } from "./planner-v2.mjs";
+import { planWeek, resolvePlannerSettings, songKeyOf, isSongLinkPlacement, nextWeekStart, ymdInTimeZone, addDaysToYmd, localDateTimeToUtc, PLANNER_VERSION } from "./planner-v2.mjs";
 import { curateWeek, bedrockInvoke } from "./curator.mjs";
 import { buildSongFacts, fetchRadioCatalog } from "./song-facts.mjs";
 import { writeWeekCopy } from "./copywriter.mjs";
-import { PLANNABLE_DESTINATIONS, PUBLISHING_FORMATS, isPlannable } from "./publishing-formats.mjs";
+import { PLANNABLE_DESTINATIONS, PUBLISHING_FORMATS, isPlannable, formatOf, formatForBrand } from "./publishing-formats.mjs";
 import { makeReporter, writeNetwork, continueChain } from "./plan-runs.mjs";
+
+// Stashbox Radio's public song list (the Stashbox planner seed's radioSongsUrl), used for song link posts of brands without their own source.
+const DEFAULT_RADIO_SONGS_URL = "https://fmexmp5o52.execute-api.us-east-1.amazonaws.com/default/stashbox-radio-api-dev/radio/songs";
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const AI_CONCURRENCY = 3;
@@ -171,7 +174,9 @@ async function planWeekInner(event, connectDatabase, json, { modelId = process.e
          AND ($2::text[] IS NULL OR sa."destination" = ANY($2::text[]))
        ORDER BY sa."destination", cr."placement"`, [brand.id, destinations])).rows
       // A network with no plannable format yet (X, Google Business, Reddit) keeps its settings but gets no posts.
-      .filter((a) => PLANNABLE_DESTINATIONS.includes(a.destination));
+      .filter((a) => PLANNABLE_DESTINATIONS.includes(a.destination))
+      // Song link posts only where the format is planned for this brand (not Instagram or X, only SONG_LINK_BRANDS).
+      .filter((a) => !isSongLinkPlacement(a.placement) || (isPlannable(formatOf(a.destination, a.placement)) && formatForBrand(formatOf(a.destination, a.placement), brand.slug)));
     if (!accounts.length) {
       // A one-network run (Review/tick plan each network separately) for a network set to 0 posts per day: nothing to
       // plan, but its leftover unapproved planned posts still go, as they did when the whole brand was one run.
@@ -219,16 +224,18 @@ async function planWeekInner(event, connectDatabase, json, { modelId = process.e
     // Song records (titles, radio pages, streaming links) gate the radio/streaming sectors and feed captions.
     let catalogStatus = { songs: 0 };
     let catalog = [];
-    if (settings.sources?.radioSongsUrl) {
+    // Song link posts need the catalog even on brands whose settings name no source (The Ras Box, Elettro): their songs are on Stashbox Radio too.
+    const songsUrl = settings.sources?.radioSongsUrl || (accounts.some((a) => isSongLinkPlacement(a.placement)) ? DEFAULT_RADIO_SONGS_URL : null);
+    if (songsUrl) {
       try {
-        catalog = await fetchRadioCatalog(settings.sources.radioSongsUrl);
+        catalog = await fetchRadioCatalog(songsUrl);
         catalogStatus = { songs: catalog.length };
       } catch (error) {
         catalogStatus = { songs: 0, error: error instanceof Error ? error.message : String(error) };
       }
     }
     const songFacts = buildSongFacts(assets.map(songKeyOf).filter(Boolean), catalog, {
-      radioBaseUrl: settings.sources?.radioBaseUrl, overrides: settings.sources?.songOverrides || {}
+      radioBaseUrl: settings.sources?.radioBaseUrl, shareBaseUrl: settings.sources?.songShareBaseUrl || null, overrides: settings.sources?.songOverrides || {}
     });
 
     // planWeek marks past slots against `now`; without it, it read the real clock instead of the caller's.
@@ -356,6 +363,8 @@ async function planWeekInner(event, connectDatabase, json, { modelId = process.e
              selectedBy: slot.selectedBy, curatorOverridden: slot.curatorOverridden, score: slot.score, breakdown: slot.breakdown,
              candidateIds: (slot.candidates || []).map((c) => c.assetId),
              ...(slot.slideIds ? { slideIds: slot.slideIds } : {}),
+             // Song link posts: the card the worker attaches (url, title, description, artwork); the caption has no URL.
+             ...(slot.copy?.songLink ? { songLink: slot.copy.songLink } : {}),
              curator: run && !run.error ? { modelId: run.modelId, intelligenceVersion: run.intelligenceVersion, files: run.intelligenceFiles } : null,
              copy: slot.copy ? {
                source: slot.copy.source, status: slot.copy.status, angle: slot.copy.angle || null, primaryLink: slot.copy.primaryLink || null,

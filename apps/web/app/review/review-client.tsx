@@ -274,6 +274,7 @@ export function ReviewClient({ initial }: { initial: ReviewList }) {
                   title={wk ? "Switch to posts per day" : "Switch to posts per week"}
                   onClick={() => setPerWeek({ ...perWeek, [s.key]: !wk })}>{wk ? "/wk" : "/day"}</button>
                 {editable && <span className="muted">{totals(value)}</span>}
+                {s.format.bestPerDay && <span className="muted review-best" title={s.format.bestPerDay.why}>best practice: {s.format.bestPerDay.text} a day</span>}
                 {s.format.slides && <span className="review-slides">
                   images per {s.format.slidesNoun || "carousel"}
                   <input type="number" aria-label={`${s.format.label} minimum images`} min={s.format.slides.min} max={slidesOf(s).max} value={slidesOf(s).min} disabled={!editable}
@@ -404,7 +405,8 @@ export function ReviewClient({ initial }: { initial: ReviewList }) {
           <h3>{fmtDay(posts[0].scheduledFor)}</h3>
           <div className="review-posts">
             {posts.map((p) => <article key={p.id} className={`review-post status-${p.status}`}>
-              {p.custom ? <div className="muted" style={{ width: 96, fontSize: 12 }}>{p.custom.kind === "poll" ? "Poll" : p.custom.kind === "link" ? "Link" : "Text"}</div> : <Thumb asset={p.asset} />}
+              {p.songLink?.imageUrl ? <img src={p.songLink.imageUrl} alt={p.songLink.title} style={{ width: 96, height: 54, objectFit: "cover", borderRadius: 6 }} />
+                : p.custom ? <div className="muted" style={{ width: 96, fontSize: 12 }}>{p.custom.kind === "poll" ? "Poll" : p.custom.kind === "link" ? "Link" : "Text"}</div> : <Thumb asset={p.asset} />}
               <div className="review-body">
                 <div className="review-meta">
                   <b>{NETWORK[p.destination] || p.destination}</b> · {p.placement} · {fmtTime(p.scheduledFor)}
@@ -451,6 +453,7 @@ export function ReviewClient({ initial }: { initial: ReviewList }) {
                   {p.hashtags.length > 0 && <span className="review-tags"> {p.hashtags.map(tag).join(" ")}</span>}</p>}
                 {p.custom?.kind === "poll" && <p className="review-caption"><b>{p.custom.question}</b> {(p.custom.options || []).join(" · ")} <span className="muted">({p.custom.duration})</span></p>}
                 {p.custom?.kind === "link" && <p className="review-caption"><b>{p.custom.title}</b> <a href={p.custom.url} target="_blank" rel="noreferrer">{p.custom.url}</a></p>}
+                {p.songLink && <p className="review-caption">Link card: <b>{p.songLink.title}</b> <a href={p.songLink.url} target="_blank" rel="noreferrer">{p.songLink.url}</a></p>}
                 {!p.custom && <p className="muted review-file">{p.asset.title || p.asset.filename}{p.sector ? ` · ${p.sector}` : ""}</p>}
                 <WhyThisPost why={p.why} />
                 {reviewable(p) && p.destination === "tiktok" && p.status !== "skipped" && tiktokOpen === p.id && <TiktokCard post={p} creator={creator} creatorError={creatorError} busy={!!busy} preview={{ brand, assetId: p.asset.id }}

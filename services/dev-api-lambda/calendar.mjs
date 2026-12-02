@@ -173,6 +173,8 @@ export async function replanSlot(client, brand, body, deps = {}) {
   if (at.getTime() < now.getTime() + LOCK_MS) return { code: 409, body: { ok: false, error: "This post is about to go out and can't be swapped" } };
   const sb = post.scoreBreakdown || {};
   if (sb.custom) return { code: 409, body: { ok: false, error: "Hand-written posts can't be swapped; use Edit" } };
+  // A song link post's card (song page, artwork) belongs to its song; swapping would leave the old card on a new song.
+  if (sb.songLink || post.placement === "songlink") return { code: 409, body: { ok: false, error: "Swap isn't available for song link posts yet; use Edit or Remove" } };
   if (Array.isArray(sb.slideIds) && sb.slideIds.length) return { code: 409, body: { ok: false, error: "Swap isn't available for carousel posts yet; use Edit or Remove" } };
 
   const settings = resolvePlannerSettings(brand.settings);

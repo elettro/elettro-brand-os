@@ -108,7 +108,7 @@ test("Bluesky shows up in connections, disconnect and the Review formats", () =>
   assert.ok(DESTINATIONS.includes("bluesky"));
   assert.deepEqual(DISCONNECT_NETWORKS.bluesky, ["bluesky"]);
   const formats = PUBLISHING_FORMATS.filter((f) => f.destination === "bluesky").map((f) => f.placement);
-  assert.deepEqual(formats, ["post", "carousel", "video"]);
+  assert.deepEqual(formats, ["post", "carousel", "video", "songlink"]);
   assert.ok(formats.every((p) => formatOf("bluesky", p).status === "planning"));
   // A Bluesky post holds at most 4 photos.
   const range = slideRange({}, "bluesky", "carousel");

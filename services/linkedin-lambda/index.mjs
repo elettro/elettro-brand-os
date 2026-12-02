@@ -43,7 +43,7 @@ const MAX_HASHTAGS = 3;
 const CAROUSEL_MIN = 2;
 const CAROUSEL_MAX = 20;
 // The planner placements this worker publishes.
-const PLACEMENTS = ["post", "carousel", "document", "text", "link", "poll"];
+const PLACEMENTS = ["post", "carousel", "document", "text", "link", "poll", "songlink"];
 // One post per tick keeps a backlog from bursting onto the feed.
 const POSTS_PER_TICK = 1;
 // Video processing: poll every 5 s for up to 8 minutes (Lambda timeout 15 min).
@@ -83,6 +83,24 @@ export function publishRequest(post) {
     }
     return path;
   };
+  // Song link post (Dean 2026-12-02): an article post. LinkedIn's API does not read the page, so the card's title,
+  // description and picture (the song artwork, uploaded as the thumbnail) come from the planner's song record.
+  if (post.placement === "songlink") {
+    const channelId = String(post.channelId || "");
+    if (!OWNER_URN.test(channelId)) throw new Error("the post has no LinkedIn member id or page id");
+    const card = post.songLink && typeof post.songLink === "object" ? post.songLink : {};
+    let source, image;
+    try { source = new URL(String(card.url || post.primaryLink || "")); } catch { throw new Error("the song link post has no valid link"); }
+    if (source.protocol !== "https:") throw new Error("the song link post has no valid link");
+    try { image = new URL(String(card.imageUrl || "")); } catch { throw new Error("the song link post has no artwork for its card"); }
+    if (image.protocol !== "https:") throw new Error("the song link post has no artwork for its card");
+    const title = String(card.title || "").trim().slice(0, 200);
+    if (!title) throw new Error("the song link post has no title");
+    const commentary = commentaryFor(post);
+    if (/https?:\/\//i.test(String(post.caption || ""))) throw new Error("a song link caption must not contain a URL; the link is attached");
+    return { kind: "link", channelId, source: source.toString(), imageUrl: image.toString(), title,
+      description: String(card.description || "").trim().slice(0, 255), commentary };
+  }
   if (post.placement === "carousel" || post.placement === "document") {
     const slides = Array.isArray(post.slides) ? post.slides : [];
     if (slides.length < CAROUSEL_MIN || slides.length > CAROUSEL_MAX) {
@@ -393,7 +411,9 @@ export async function publish(record, post, deps = {}) {
       content = { poll: { question: request.question, options: request.options.map((text) => ({ text })), settings: { duration: request.duration } } };
     } else if (request.kind === "link") {
       // The carrier image becomes the link card's thumbnail.
-      const thumbnail = await (upload?.image || uploadImage)(record, { ...request, kind: "image" }, deps);
+      // A song link post's thumbnail is the song artwork (a public https URL), not a Dropbox file.
+      const thumbDeps = request.imageUrl ? { ...deps, link: async () => request.imageUrl } : deps;
+      const thumbnail = await (upload?.image || uploadImage)(record, { ...request, kind: "image" }, thumbDeps);
       content = { article: { source: request.source, thumbnail, title: request.title, ...(request.description ? { description: request.description } : {}) } };
     }
     const made = await call("POST", "/posts", {

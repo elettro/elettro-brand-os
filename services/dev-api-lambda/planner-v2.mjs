@@ -158,9 +158,23 @@ export function sectorsOf(asset, settings) {
 // A released song without its own streaming link can still point to the artist profile.
 const REQUIREMENTS = {
   radioLink: (facts) => Boolean(facts?.radioUrl),
+  // Song link posts: the song's own share page (its Open Graph artwork makes the link card) and the artwork itself.
+  songShare: (facts) => Boolean(facts?.shareUrl && facts?.artworkUrl),
   streamingLink: (facts, asset, settings) => Boolean(facts?.spotifyUrl || facts?.appleMusicUrl || facts?.youtubeMusicUrl) ||
     (Boolean(settings?.links?.streaming?.spotify) && hasAny(tagsOf(asset), settings?.releasedTagsAny))
 };
+
+/**
+ * Song link posts (placement "songlink", publishing-formats.mjs) ignore the brand's pillars: every slot is one song, picked
+ * from the brand's song-tagged assets (the asset is only the planning record; the post shows the song page's link card).
+ */
+export const SONG_LINK_SECTOR = { slug: "song-link", priority: 1, share: 1, requires: ["songShare"] };
+export const isSongLinkPlacement = (placement) => String(placement || "").toLowerCase() === "songlink";
+/** The sectors one account plans from: the brand's pillars, or the single song-link sector for song link posts. */
+export function sectorsForAccount(account, settings) {
+  return isSongLinkPlacement(account?.placement) ? [SONG_LINK_SECTOR] : settings.sectors;
+}
+const inSector = (asset, sector, settings) => sector.slug === SONG_LINK_SECTOR.slug ? Boolean(songKeyOf(asset)) : sectorsOf(asset, settings).includes(sector.slug);
 
 export function meetsSectorRequirements(asset, sector, songFacts, settings) {
   const facts = songFacts?.[songKeyOf(asset)];
@@ -579,10 +593,12 @@ export function planWeek({ assets, accounts, settings, weekStart, timeZone, uses
   separateSlots(slotLists, (id) => tzByAccount.get(id) || timeZone, profileOf);
   const perAccount = accounts.map((account, accountIndex) => {
     const pool = assets.filter((a) => !poolRejection(a, account, settings));
-    const bySector = Object.fromEntries(settings.sectors.map((s) => [s.slug,
-      pool.filter((a) => sectorsOf(a, settings).includes(s.slug) && meetsSectorRequirements(a, s, songFacts, settings))]));
-    const active = settings.sectors.filter((s) => bySector[s.slug].length >= (settings.minPoolForSector || 1));
-    settings.sectors.filter((s) => !active.includes(s)).forEach((s) => sectorsWaiting.add(s.slug));
+    const sectors = sectorsForAccount(account, settings);
+    const bySector = Object.fromEntries(sectors.map((s) => [s.slug,
+      pool.filter((a) => inSector(a, s, settings) && meetsSectorRequirements(a, s, songFacts, settings))]));
+    // One song is enough for song link posts (the song cooldown spaces it out); pillars keep the brand's minimum pool.
+    const active = sectors.filter((s) => bySector[s.slug].length >= (s === SONG_LINK_SECTOR ? 1 : settings.minPoolForSector || 1));
+    sectors.filter((s) => !active.includes(s)).forEach((s) => sectorsWaiting.add(s.slug));
     const slots = slotLists[accountIndex];
     const sequence = sectorSequence(slots.length, active.map((s) => ({ slug: s.slug, share: s.share })));
     const rate = settings.exploration[String(account.destination).toLowerCase()] ?? settings.exploration.default ?? 0;

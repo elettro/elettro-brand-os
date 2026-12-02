@@ -24,7 +24,7 @@ const GRAPH = `https://graph.facebook.com/${GRAPH_VERSION}`;
 const REEL_UPLOAD = `https://rupload.facebook.com/video-upload/${GRAPH_VERSION}`;
 const BRANDS_ROOT = "/1---elettro-brand-os/brands/";
 const DESTINATIONS = ["instagram", "facebook"];
-const PLACEMENTS = ["reel", "post", "story", "carousel"];
+const PLACEMENTS = ["reel", "post", "story", "carousel", "songlink"];
 // Images per carousel each network accepts here (publishing-formats.mjs holds the same limits for planning).
 const CAROUSEL_SLIDES = { instagram: { min: 2, max: 10 }, facebook: { min: 2, max: 10 } };
 // One post per network per tick keeps a backlog from bursting onto the feed.
@@ -62,6 +62,17 @@ export function publishRequest(destination, post) {
     }
     return path;
   };
+  // Song link post (Dean 2026-12-02): a Page feed post with the song page as its `link`; Facebook builds the card (song
+  // artwork, title) from the page's Open Graph tags. Instagram has no link posts, so it is never planned there.
+  if (placement === "songlink") {
+    if (destination !== "facebook") throw new Error("Instagram has no link posts; song link posts go to Facebook only");
+    let link;
+    try { link = new URL(String(post.songLink?.url || post.primaryLink || "")); } catch { throw new Error("the song link post has no valid link"); }
+    if (link.protocol !== "https:") throw new Error("the song link post has no valid link");
+    const caption = captionFor(destination, post);
+    if (/https?:\/\//i.test(caption)) throw new Error("a song link caption must not contain a URL; the link is attached");
+    return { destination, placement, kind: "link", link: link.toString(), caption, channelId: String(post.channelId || "") };
+  }
   if (placement === "carousel") {
     const limits = CAROUSEL_SLIDES[destination];
     const slides = Array.isArray(post.slides) ? post.slides : [];
@@ -247,6 +258,11 @@ export async function publishFacebook(record, request, deps = {}) {
   const { call = (method, path, params, what) => graph(method, path, params, record.pageAccessToken, what), link = dropboxLink,
     upload = fetch } = deps;
   if (!record.pageId) throw new Error("No Facebook Page is connected");
+  if (request.placement === "songlink") {
+    const feed = await call("POST", `${record.pageId}/feed`, { message: request.caption, link: request.link }, "Facebook song link post");
+    if (!feed.id) throw new Error("Facebook returned no post id");
+    return { postId: feed.id, permalink: `https://www.facebook.com/${feed.id}` };
+  }
   if (request.placement === "carousel") {
     // Photos go up unpublished, then one Page post attaches them all in order.
     const attached = {};

@@ -4,7 +4,7 @@
 // the AI output fails validation. Code checks links, lengths and banned phrases.
 import { createHash } from "node:crypto";
 import { buildGuidance } from "./intelligence.mjs";
-import { songKeyOf } from "./planner-v2.mjs";
+import { songKeyOf, isSongLinkPlacement } from "./planner-v2.mjs";
 
 const LIMITS = {
   youtube: { title: 100, description: 5000, hashtags: 5 },
@@ -435,6 +435,57 @@ async function mapLimit(items, limit, fn) {
   return out;
 }
 
+// ---------- Song link posts (placement "songlink", Dean 2026-12-02) ----------
+// The link goes in the network's link field (a card with the song artwork), never in the caption. The caption is a short
+// write-up about the song. PLACEHOLDER: a plain template until Dean settles the write-up style (then the AI can take over).
+
+const SONG_LINK_TAGS = {
+  stashbox: ["#stashbox", "#stashboxradio", "#newmusic"],
+  therasbox: ["#therasbox", "#reggae", "#stashboxradio"],
+  elettro: ["#stashboxradio", "#newmusic", "#independentmusic"]
+};
+
+/** The link card a song link post carries: the song's own share page, its title, a one-line description and the artwork. */
+export function songLinkCard(song) {
+  if (!song?.shareUrl || !song?.title) return null;
+  const by = song.artist ? `${song.title} by ${song.artist}` : song.title;
+  return {
+    url: song.shareUrl, songKey: song.songKey || null, title: by.slice(0, 200),
+    description: `Listen to ${by} on Stashbox Radio.`.slice(0, 255), imageUrl: song.artworkUrl || null
+  };
+}
+
+/** Template copy for one song link post: write-up only, no URL. Returns null when the song has no share page. */
+export function songLinkCopy(asset, slot, songFacts = {}, brandSlug = "stashbox") {
+  const slug = songKeyOf(asset);
+  const song = slug ? songFacts[slug] : null;
+  const card = songLinkCard(song);
+  if (!card) return { status: "blocked", source: "template", missing: ["songShare"], problems: [], notes: ["song has no Stashbox Radio share page"] };
+  const seed = slot.slotId || `${slug}:${slot.destination}`;
+  const artist = song.artist || (brandSlug === "therasbox" ? "The Ras Box" : "Stashbox");
+  const hook = pick(seed, [`${song.title}, by ${artist}.`, `${artist}: ${song.title}.`, `Now playing on Stashbox Radio: ${song.title} by ${artist}.`]);
+  const lines = [hook];
+  if (song.album) lines.push(`From ${song.album}.`);
+  lines.push(pick(seed + "ask", ["Free to listen on Stashbox Radio, no login needed.", "Press play on Stashbox Radio.", "Full song on Stashbox Radio. Join free for the videos."]));
+  // Mastodon has no link field: its worker adds the URL at the end, so leave room for it (a link counts as 23 characters).
+  const limits = LIMITS[slot.destination] || {};
+  const hashtags = (SONG_LINK_TAGS[brandSlug] || SONG_LINK_TAGS.stashbox).slice(0, limits.hashtags ?? 3);
+  const caption = lines.join("\n");
+  const titled = slot.destination === "pinterest";
+  const copy = {
+    status: "ready", source: "template", angle: "song-link", hook,
+    caption, title: titled ? card.title.slice(0, 100) : null, description: null,
+    hashtags, primaryLink: card.url, onScreenText: null, songLink: card,
+    notes: ["song link post: placeholder write-up, the link is attached as a card (not in the caption)"]
+  };
+  const problems = [];
+  if (/https?:\/\/|\bwww\./i.test(caption)) problems.push("URL in a song link caption (the link goes in the link field)");
+  const reserve = slot.destination === "mastodon" ? 25 : 0;
+  const length = slot.destination === "bluesky" ? graphemes(caption) : caption.length;
+  if (limits.caption && length + reserve > limits.caption) problems.push("caption too long");
+  return { ...copy, problems };
+}
+
 /**
  * Write copy for every planned slot. `invoke` is the Bedrock call (same shape as
  * the curator's); without a model, template copy is used for all posts.
@@ -448,6 +499,8 @@ export async function writeWeekCopy({ slots, assetsById, songFacts, links, brand
   return mapLimit(slots, concurrency, async (slot) => report(await writeSlotCopy(slot)));
   async function writeSlotCopy(slot) {
     const asset = assetsById.get(slot.assetId);
+    // Song link posts: template write-up for now (style still to be decided), the link travels as a card.
+    if (isSongLinkPlacement(slot.placement)) return { slotId: slot.slotId, facts: { sector: slot.sector, destination: slot.destination }, copy: songLinkCopy(asset, slot, songFacts, brandSlug) };
     const f = { ...postFacts(asset, slot, songFacts, links, { promotional: promo.has(slot.slotId), language }), brandSlug };
     const fallback = () => {
       const t = templateCopy(f, slot.slotId);

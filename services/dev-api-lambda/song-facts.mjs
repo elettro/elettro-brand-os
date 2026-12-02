@@ -21,7 +21,22 @@ export function matchSong(slug, catalog) {
 }
 
 /** Build { slug: facts } for every song slug in the library. */
-export function buildSongFacts(slugs, catalog, { radioBaseUrl = "https://stashbox.com/radio/", overrides = {} } = {}) {
+/**
+ * The song's own share page on Stashbox Radio: <radio>/song/<song_key>/ (stashbox repo, .github/scripts/build-song-share-pages.mjs).
+ * Unlike the player link (?song=<key>) it carries Open Graph tags with the song's 16x9 artwork, so a network's link card shows the
+ * song graphic. `shareBaseUrl` overrides the folder (e.g. the DEV pages, https://stashbox.com/radio/dev/song/).
+ */
+export function songShareUrl(songKey, { radioBaseUrl = "https://stashbox.com/radio/", shareBaseUrl = null } = {}) {
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(String(songKey || ""))) return null;
+  try {
+    const base = shareBaseUrl ? new URL(shareBaseUrl) : new URL("song/", new URL(radioBaseUrl).origin + new URL(radioBaseUrl).pathname.replace(/\/?$/, "/"));
+    base.search = ""; base.hash = "";
+    if (!base.pathname.endsWith("/")) base.pathname += "/";
+    return new URL(`${songKey}/`, base).toString();
+  } catch { return null; }
+}
+
+export function buildSongFacts(slugs, catalog, { radioBaseUrl = "https://stashbox.com/radio/", shareBaseUrl = null, overrides = {} } = {}) {
   const facts = {};
   for (const slug of new Set(slugs)) {
     const forcedKey = overrides[slug];
@@ -41,6 +56,7 @@ export function buildSongFacts(slugs, catalog, { radioBaseUrl = "https://stashbo
       album: s.album_name || null,
       origin: s.song_origin || null,
       radioUrl: url.toString(),
+      shareUrl: songShareUrl(s.song_key, { radioBaseUrl, shareBaseUrl }),
       spotifyUrl: s.spotify_url || null,
       appleMusicUrl: s.apple_music_url || null,
       youtubeMusicUrl: s.youtube_music_url || null,

@@ -150,8 +150,8 @@ test("the tick claims Reels and feed posts per network, publishes, and reports e
   };
   const tick = await publishingTick({ callApi, publish });
   assert.deepEqual(sent.filter((s) => s.action === "claim-due-posts"),
-    [{ action: "claim-due-posts", destination: "instagram", placements: ["reel", "post", "story", "carousel"], limit: 1 },
-     { action: "claim-due-posts", destination: "facebook", placements: ["reel", "post", "story", "carousel"], limit: 1 }]);
+    [{ action: "claim-due-posts", destination: "instagram", placements: ["reel", "post", "story", "carousel", "songlink"], limit: 1 },
+     { action: "claim-due-posts", destination: "facebook", placements: ["reel", "post", "story", "carousel", "songlink"], limit: 1 }]);
   assert.deepEqual(sent.filter((s) => s.action === "finish-post"), [
     { action: "finish-post", id: "instagram-1", externalPostId: "m1", externalUrl: "https://www.instagram.com/p/x/" },
     { action: "finish-post", id: "facebook-1", error: "Meta Facebook photo failed: (#200) permission denied" }

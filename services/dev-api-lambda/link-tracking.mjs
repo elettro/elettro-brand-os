@@ -116,7 +116,9 @@ export function planPostLink(post, config, code) {
     if (!url || !owned(url) || already(url)) return null;
     return { targetUrl: url, gmbUrl: taggedUrl(url, { code, destination: "gmb", campaign }) };
   }
-  if (DIRECT_LINK_DESTINATIONS.has(post.destination)) {
+  // Song link posts carry the link in the network's link field, not the caption: the real song page keeps its address (its
+  // Open Graph tags make the card; the page forwards ?eo= and utm_ fields to the player), like Pinterest.
+  if (DIRECT_LINK_DESTINATIONS.has(post.destination) || post.placement === "songlink") {
     const url = post.primaryLink;
     if (!url || !owned(url) || already(url)) return null;
     const tagged = taggedUrl(url, { code, destination: post.destination, campaign });

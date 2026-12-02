@@ -34,7 +34,7 @@ import { nextWeekStart, ymdInTimeZone, addDaysToYmd, localDateTimeToUtc } from "
 import { planGmbWeek } from "./gmb-planner.mjs";
 import { startPlanRun, planStatusOf, selfInvoke } from "./plan-runs.mjs";
 import { searchLibrary, libraryAsset, recordPublication, recentPublications } from "./library-publications.mjs";
-import { PUBLISHING_FORMATS, FORMAT_DESTINATIONS, PLANNABLE_DESTINATIONS, MAX_POSTS_PER_WEEK, MAX_POSTS_PER_DAY, formatOf, isPlannable, canSaveCadence, slideRange } from "./publishing-formats.mjs";
+import { PUBLISHING_FORMATS, formatsForBrand, formatForBrand, FORMAT_DESTINATIONS, PLANNABLE_DESTINATIONS, MAX_POSTS_PER_WEEK, MAX_POSTS_PER_DAY, formatOf, isPlannable, canSaveCadence, slideRange } from "./publishing-formats.mjs";
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -118,7 +118,8 @@ async function listPosts(client, brand, body) {
     destinations: destinations || REVIEW_DESTINATIONS, approvedWeeks: approvedWeeksOf(brand.settings),
     planStatus: planStatusOf(brand.settings, body.now ? new Date(body.now) : new Date()),
     hasPlannerSettings: Boolean(brand.settings?.planner?.sectors?.length), accounts,
-    formats: PUBLISHING_FORMATS.map(({ rule, ...f }) => f), maxPostsPerWeek: MAX_POSTS_PER_WEEK,
+    // Song link posts only appear for the brands they apply to (publishing-formats.mjs SONG_LINK_BRANDS).
+    formats: formatsForBrand(brand.slug).map(({ rule, brands, ...f }) => f), maxPostsPerWeek: MAX_POSTS_PER_WEEK,
     slideRanges: Object.fromEntries(PUBLISHING_FORMATS.filter((f) => f.slides).map((f) => [`${f.destination}:${f.placement}`, slideRange(brand.settings, f.destination, f.placement)])),
     posts: posts.map((p) => ({
       id: p.id, destination: p.destination, accountName: p.accountName, placement: p.placement,
@@ -127,6 +128,7 @@ async function listPosts(client, brand, body) {
       sector: p.scoreBreakdown?.sector || null, copyStatus: p.scoreBreakdown?.copy?.status || null,
       tiktok: p.scoreBreakdown?.tiktok || null,
       custom: p.scoreBreakdown?.custom || null,
+      songLink: p.scoreBreakdown?.songLink || null,
       why: whyOf(p.scoreBreakdown),
       failureReason: p.status === "failed" ? p.scoreBreakdown?.publish?.error || null : null,
       captionStale: Boolean(p.scoreBreakdown?.swappedFrom) && !p.scoreBreakdown?.captionEditedAfterSwap,
@@ -303,6 +305,7 @@ async function setCadence(client, brand, body) {
   if (!format || !(postsPerWeek >= 0 && postsPerWeek <= MAX_POSTS_PER_WEEK)) {
     return { code: 400, body: { ok: false, error: `destination, placement (a known format) and postsPerWeek (0-${MAX_POSTS_PER_WEEK}) are required` } };
   }
+  if (!formatForBrand(format, brand.slug)) return { code: 409, body: { ok: false, error: `${format.label} are not available for ${brand.slug}` } };
   if (!canSaveCadence(format)) return { code: 409, body: { ok: false, error: `${format.label} on ${destination}: ${format.note}` } };
   if (format.maxPostsPerWeek && postsPerWeek > format.maxPostsPerWeek) {
     return { code: 400, body: { ok: false, error: `${format.label} on ${destination} takes at most ${format.maxPostsPerWeek} a week (${Math.floor(format.maxPostsPerWeek / 7)} a day)` } };
