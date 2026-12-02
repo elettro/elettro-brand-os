@@ -169,6 +169,23 @@ const REQUIREMENTS = {
  * from the brand's song-tagged assets (the asset is only the planning record; the post shows the song page's link card).
  */
 export const SONG_LINK_SECTOR = { slug: "song-link", priority: 1, share: 1, requires: ["songShare"] };
+// Song link posts are planned from the Stashbox Radio songs themselves (Dean 2026-12-02: each post uses the song's own
+// graphic), not from the brand's clips. Each visible song with artwork becomes a planning record; the post's card carries
+// the artwork. Which artists count per brand: Brand.settings.planner.sources.songLinkArtists, else these defaults
+// (an artist matches when its name starts with one of them; an empty list = every song, as for Elettro).
+export const SONG_LINK_ARTISTS = { stashbox: ["stashbox"], therasbox: ["the ras box"], elettro: [] };
+export const SONG_LINK_ID_PREFIX = "songlink:";
+export function songLinkAssets(catalog, brandSlug, artists) {
+  const wanted = (Array.isArray(artists) ? artists : SONG_LINK_ARTISTS[brandSlug] || []).map((a) => String(a).trim().toLowerCase()).filter(Boolean);
+  return (catalog || [])
+    .filter((s) => (s.public_visibility || "visible") === "visible" && /^[a-z0-9][a-z0-9-]*$/.test(String(s.song_key || ""))
+      && (s.resolved_artwork_url || s.song_artwork_url))
+    .filter((s) => !wanted.length || wanted.some((w) => String(s.artist || "").trim().toLowerCase().startsWith(w)))
+    .map((s) => ({ id: `${SONG_LINK_ID_PREFIX}${s.song_key}`, songLinkRecord: true, filename: `${s.song_key}.jpg`,
+      title: s.display_title || s.song_name || s.song_key, kind: "image", aspectRatioLabel: "16x9", tags: [`song:${s.song_key}`],
+      priority: "normal", eligibilityType: "evergreen", allowedDestinations: [], excludedDestinations: [], createdAt: s.created_at || null }));
+}
+
 export const isSongLinkPlacement = (placement) => String(placement || "").toLowerCase() === "songlink";
 /** The sectors one account plans from: the brand's pillars, or the single song-link sector for song link posts. */
 export function sectorsForAccount(account, settings) {
@@ -577,13 +594,13 @@ function round2(n) {
  * { socialAccountId, assetId, songKey, shopifyProductId, contentGroup, at (ISO) }.
  * `preferences` maps slotId -> assetId (from the curator); honored only if still valid.
  */
-export function planWeek({ assets, accounts, settings, weekStart, timeZone, uses = [], now = new Date(), preferences = {}, songFacts = {}, doneToday = {} }) {
+export function planWeek({ assets, accounts, settings, weekStart, timeZone, uses = [], now = new Date(), preferences = {}, songFacts = {}, doneToday = {}, songAssets = [] }) {
   const cd = settings.cooldowns;
   const results = [];
   const gaps = [];
   const sectorsWaiting = new Set();
   const planned = [];
-  const assetById = new Map(assets.map((a) => [a.id, a]));
+  const assetById = new Map([...assets, ...songAssets].map((a) => [a.id, a]));
   const brandUsedAssets = new Set(uses.map((u) => u.assetId));
 
   // Per-account pool and the sectors that have enough content to take part this week.
@@ -592,7 +609,8 @@ export function planWeek({ assets, accounts, settings, weekStart, timeZone, uses
   const tzByAccount = new Map(accounts.map((a) => [a.socialAccountId, a.timezone || timeZone]));
   separateSlots(slotLists, (id) => tzByAccount.get(id) || timeZone, profileOf);
   const perAccount = accounts.map((account, accountIndex) => {
-    const pool = assets.filter((a) => !poolRejection(a, account, settings));
+    // Song link accounts plan from the Radio songs (songAssets), never from clips.
+    const pool = isSongLinkPlacement(account.placement) ? songAssets : assets.filter((a) => !poolRejection(a, account, settings));
     const sectors = sectorsForAccount(account, settings);
     const bySector = Object.fromEntries(sectors.map((s) => [s.slug,
       pool.filter((a) => inSector(a, s, settings) && meetsSectorRequirements(a, s, songFacts, settings))]));
@@ -617,10 +635,19 @@ export function planWeek({ assets, accounts, settings, weekStart, timeZone, uses
     const weekStartMs = localDateTimeToUtc(weekStart, "00:00", timeZone).getTime();
     const thisWeek = history.filter((u) => new Date(u.at).getTime() >= weekStartMs);
 
+    // A song link post links to a song; its asset is only the planning record. So it ignores asset and product
+    // cooldowns (the same merch clip may be a Reel this week), and the song cooldown counts only other song links.
+    // Likewise a song link use never blocks an asset or song for the account's other formats.
+    const songLinkSlot = isSongLinkPlacement(slot.placement);
     const blockedBy = (asset) => {
       const song = songKeyOf(asset);
       for (const u of history) {
+        if (isSongLinkPlacement(u.placement) !== songLinkSlot) continue;
         const gapDays = Math.abs(at.getTime() - new Date(u.at).getTime()) / DAY_MS;
+        if (songLinkSlot) {
+          if (song && u.songKey === song && gapDays < cd.songDays) return "song-cooldown";
+          continue;
+        }
         if (u.assetId === asset.id && gapDays < cd.assetDays) return "asset-cooldown";
         if (song && u.songKey === song && gapDays < cd.songDays) return "song-cooldown";
         if (asset.shopifyProductId && u.shopifyProductId === asset.shopifyProductId && gapDays < cd.productDays) return "product-cooldown";
@@ -749,7 +776,7 @@ export function planWeek({ assets, accounts, settings, weekStart, timeZone, uses
     const song = songKeyOf(asset);
     for (const id of slideIds || [asset.id]) {
       const a = assetById.get(id);
-      planned.push({ socialAccountId: slot.socialAccountId, assetId: id, songKey: songKeyOf(a),
+      planned.push({ socialAccountId: slot.socialAccountId, placement: slot.placement, assetId: id, songKey: songKeyOf(a),
         shopifyProductId: a.shopifyProductId || null, contentGroup: a.contentGroup || null, at: slot.scheduledFor });
     }
     if (fallbackFrom) gaps.push({ slotId: slot.slotId, destination: slot.destination, ymd: slot.ymd, sector: fallbackFrom,

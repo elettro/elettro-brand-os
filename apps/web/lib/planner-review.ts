@@ -70,6 +70,7 @@ export type PlanNetworkStatus = {
   state: "queued" | "running" | "done" | "failed" | "stalled";
   step?: "loading" | "picking" | "writing" | "saving"; done?: number; total?: number;
   posts?: number; ai?: number; template?: number; gaps?: number; skipped?: string; error?: string; updatedAt?: string;
+  songLinks?: { planned: number; slots: number; catalogSongs: number; catalogError: string | null; linkableSongs: number };
 };
 export type PlanWeekStatus = {
   runId: string; startedAt: string; source: "review" | "tick" | null; networks: Record<string, PlanNetworkStatus>;
