@@ -3,7 +3,7 @@
 //   plan-week                preview (default) or apply a Mon–Sun plan as ScheduledPost rows
 //   approve-week             flip a week's planned posts to approved in one action
 //   plan-month/approve-month the same for 4 consecutive weeks (Stashbox's approval unit)
-import { planWeek, resolvePlannerSettings, songKeyOf, isSongLinkPlacement, nextWeekStart, ymdInTimeZone, addDaysToYmd, localDateTimeToUtc, PLANNER_VERSION } from "./planner-v2.mjs";
+import { planWeek, resolvePlannerSettings, songKeyOf, isSongLinkPlacement, songLinkAssets, SONG_LINK_ID_PREFIX, nextWeekStart, ymdInTimeZone, addDaysToYmd, localDateTimeToUtc, PLANNER_VERSION } from "./planner-v2.mjs";
 import { curateWeek, bedrockInvoke } from "./curator.mjs";
 import { buildSongFacts, fetchRadioCatalog } from "./song-facts.mjs";
 import { writeWeekCopy } from "./copywriter.mjs";
@@ -219,17 +219,19 @@ async function planWeekInner(event, connectDatabase, json, { modelId = process.e
     const replacePlanned = apply && event.replacePlanned === true;
     const used = (await client.query(
       `SELECT pl."socialAccountId", pl."placement", pl."assetId", pl."publishedAt" AS "at", a."tags", a."contentGroup", a."shopifyProductId", a."filename"
-       FROM "PublicationLedger" pl JOIN "Asset" a ON a."id" = pl."assetId"
+       , lsp."scoreBreakdown"->'songLink'->>'songKey' AS "linkSongKey"
+       FROM "PublicationLedger" pl JOIN "Asset" a ON a."id" = pl."assetId" LEFT JOIN "ScheduledPost" lsp ON lsp."id" = pl."scheduledPostId"
        WHERE pl."brandId" = $1 AND pl."publishedAt" >= $2::timestamp - INTERVAL '90 days'
        UNION ALL
        SELECT sp."socialAccountId", sp."placement", sp."assetId", sp."scheduledFor" AS "at", a."tags", a."contentGroup", a."shopifyProductId", a."filename"
+       , sp."scoreBreakdown"->'songLink'->>'songKey' AS "linkSongKey"
        FROM "ScheduledPost" sp JOIN "Asset" a ON a."id" = sp."assetId"
        WHERE sp."brandId" = $1 AND sp."status" IN ('planned','approved','paused','queued','publishing','processing')
          AND sp."scheduledFor" >= $2::timestamp - INTERVAL '90 days' AND sp."scheduledFor" < $3::timestamp + INTERVAL '90 days'
          AND NOT ($4::boolean AND sp."status" = 'planned' AND sp."scheduledFor" >= $5 AND sp."scheduledFor" < $3)`,
       [brand.id, from, to, replacePlanned, notBefore])).rows;
     const uses = used.map((u) => ({ socialAccountId: u.socialAccountId, placement: u.placement, assetId: u.assetId, at: new Date(u.at).toISOString(),
-      songKey: songKeyOf(u), contentGroup: u.contentGroup, shopifyProductId: u.shopifyProductId, filename: u.filename }));
+      songKey: u.linkSongKey || songKeyOf(u), contentGroup: u.contentGroup, shopifyProductId: u.shopifyProductId, filename: u.filename }));
     // In a multi-week preview, the earlier weeks' picks exist only in memory; they count like scheduled posts.
     if (Array.isArray(event.priorUses)) uses.push(...event.priorUses);
 
@@ -246,7 +248,9 @@ async function planWeekInner(event, connectDatabase, json, { modelId = process.e
         catalogStatus = { songs: 0, error: error instanceof Error ? error.message : String(error) };
       }
     }
-    const songFacts = buildSongFacts(assets.map(songKeyOf).filter(Boolean), catalog, {
+    // Song link posts plan from the Radio songs themselves; their keys join the song facts.
+    const songAssets = accounts.some((a) => isSongLinkPlacement(a.placement)) ? songLinkAssets(catalog, brand.slug, settings.sources?.songLinkArtists) : [];
+    const songFacts = buildSongFacts([...assets, ...songAssets].map(songKeyOf).filter(Boolean), catalog, {
       radioBaseUrl: settings.sources?.radioBaseUrl, shareBaseUrl: settings.sources?.songShareBaseUrl || null, overrides: settings.sources?.songOverrides || {}
     });
 
@@ -257,7 +261,7 @@ async function planWeekInner(event, connectDatabase, json, { modelId = process.e
       `SELECT "socialAccountId", "placement", COUNT(*)::int AS n FROM "PublicationLedger"
        WHERE "brandId" = $1 AND "publishedAt" >= $2 AND "publishedAt" <= $3 GROUP BY 1, 2`,
       [brand.id, todayStart, now])).rows.map((r) => [`${r.socialAccountId}:${r.placement}`, r.n]));
-    const input = { assets, accounts, settings, weekStart, timeZone, uses, songFacts, now, doneToday };
+    const input = { assets, accounts, settings, weekStart, timeZone, uses, songFacts, now, doneToday, songAssets };
     let plan = planWeek(input);
     let curator = { enabled: false, reason: !modelId ? "EPE_BEDROCK_CURATOR_MODEL_ID not set" : "disabled in settings or request" };
     if (modelId && settings.curator?.enabled !== false && event.curator !== false) {
@@ -316,7 +320,7 @@ async function planWeekInner(event, connectDatabase, json, { modelId = process.e
     const recentCaptionsByAccount = {};
     for (const r of recentCaptions.reverse()) (recentCaptionsByAccount[r.socialAccountId] = recentCaptionsByAccount[r.socialAccountId] || []).push(r.text);
     const copies = await writeWeekCopy({
-      slots: plan.slots.filter((s) => s.status === "planned"), assetsById: new Map(assets.map((a) => [a.id, a])),
+      slots: plan.slots.filter((s) => s.status === "planned"), assetsById: new Map([...assets, ...songAssets].map((a) => [a.id, a])),
       songFacts, links: settings.links || {}, language: settings.language || "en", brandSlug, modelId: copyModel, invoke: copyModel ? bedrockInvoke : null,
       // At most AI_CONCURRENCY model calls at once: each is a Lambda run, and the account allows 10 in total.
       recentCaptionsByAccount, concurrency: copyModel ? Math.min(settings.copy?.concurrency || AI_CONCURRENCY, AI_CONCURRENCY) : (settings.copy?.concurrency || 6), promotionalMaxShare: { bluesky: 0.25, ...(settings.promotionalMaxShare || {}) },
@@ -359,7 +363,15 @@ async function planWeekInner(event, connectDatabase, json, { modelId = process.e
       // TikTok (TikTok wants the creator's choices on each post) and posts whose caption isn't ready.
       const weekApproved = Array.isArray(brand.settings?.approvedWeeks) && brand.settings.approvedWeeks.includes(weekStart);
       const destinationOf = new Map(accounts.map((a) => [a.socialAccountId, a.destination]));
+      // Every ScheduledPost needs an asset row. A song link post's record is a Radio song, so it carries the brand's newest
+      // ready image as bookkeeping only (nothing from it is published: the workers send the song card and its artwork).
+      const needsCarrier = plan.slots.some((sl) => sl.status === "planned" && String(sl.assetId).startsWith(SONG_LINK_ID_PREFIX));
+      const carrierId = needsCarrier ? (await client.query(
+        `SELECT "id" FROM "Asset" WHERE "brandId" = $1 AND "kind" = 'image' AND "approvalStatus" = 'approved' AND "ingestStatus" = 'ready'
+           AND "retiredAt" IS NULL ORDER BY "createdAt" DESC LIMIT 1`, [brand.id])).rows[0]?.id || null : null;
       for (const slot of plan.slots.filter((s) => s.status === "planned")) {
+        const songRecord = String(slot.assetId).startsWith(SONG_LINK_ID_PREFIX);
+        if (songRecord && !carrierId) continue;
         const run = runFor(slot.socialAccountId);
         const copy = slot.copy?.status === "ready" ? slot.copy : null;
         const status = weekApproved && copy && destinationOf.get(slot.socialAccountId) !== "tiktok" ? "approved" : "planned";
@@ -367,7 +379,7 @@ async function planWeekInner(event, connectDatabase, json, { modelId = process.e
           `INSERT INTO "ScheduledPost" ("brandId","socialAccountId","assetId","placement","scheduledFor","status",
              "selectionReason","scoreBreakdown","publishingMode","generatedTitle","generatedCaption","generatedHashtags","updatedAt")
            VALUES ($1,$2,$3,$4,$5,$12,$6,$7::jsonb,$8,$9,$10,$11,CURRENT_TIMESTAMP)`,
-          [brand.id, slot.socialAccountId, slot.assetId, slot.placement, slot.scheduledFor,
+          [brand.id, slot.socialAccountId, songRecord ? carrierId : slot.assetId, slot.placement, slot.scheduledFor,
            slot.curatorReason ? `${slot.curatorReason} (${slot.reason})` : slot.reason,
            JSON.stringify({
              plannerVersion: PLANNER_VERSION, weightsVersion: `v${settings.weights?.version || 1}`, weekStart, sector: slot.sector, sectorFallbackFrom: slot.sectorFallbackFrom,

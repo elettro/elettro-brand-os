@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { PUBLISHING_FORMATS, SONG_LINK_BRANDS, formatsForBrand, formatOf, isPlannable } from "../services/dev-api-lambda/publishing-formats.mjs";
 import { songShareUrl, buildSongFacts } from "../services/dev-api-lambda/song-facts.mjs";
-import { planWeek, resolvePlannerSettings, sectorsForAccount, SONG_LINK_SECTOR } from "../services/dev-api-lambda/planner-v2.mjs";
+import { planWeek, resolvePlannerSettings, sectorsForAccount, SONG_LINK_SECTOR, songLinkAssets } from "../services/dev-api-lambda/planner-v2.mjs";
 import { songLinkCopy, writeWeekCopy } from "../services/dev-api-lambda/copywriter.mjs";
 import { planPostLink } from "../services/dev-api-lambda/link-tracking.mjs";
 import * as threads from "../services/threads-lambda/index.mjs";
@@ -41,25 +41,37 @@ test("the share page URL is <radio>/song/<song_key>/ and never the ?song= player
   assert.equal(facts["apples-and-bananas"].shareUrl, SHARE);
 });
 
-test("planner: a song link account plans only song-tagged assets whose song has a share page and artwork", () => {
+test("planner: song link posts plan from the Radio songs (each song's own graphic), never from the brand's clips", () => {
   const settings = resolvePlannerSettings({ planner: {
     pool: { kinds: ["image", "video"], aspectRatios: [] },
     sectors: [{ slug: "song-promos", priority: 1, share: 1, match: { tagsAny: ["song-promo"] } }],
     cooldowns: { assetDays: 7, songDays: 3, productDays: 3 }, exploration: { default: 0 }
   } });
-  const asset = (id, tags) => ({ id, filename: `${id}.mp4`, kind: "video", aspectRatioLabel: "9x16", tags, priority: "normal",
-    eligibilityType: "evergreen", allowedDestinations: [], excludedDestinations: [], createdAt: "2026-11-01T00:00:00Z" });
-  const assets = [asset("a1", ["song:apples-and-bananas"]), asset("a2", ["song-promo"]), asset("a3", ["song:no-page"])];
-  const songFacts = { "apples-and-bananas": { shareUrl: SHARE, artworkUrl: ART }, "no-page": { shareUrl: null } };
+  const clip = { id: "a1", filename: "a1.mp4", kind: "video", aspectRatioLabel: "9x16", tags: ["song:apples-and-bananas-the-ras-box"], priority: "normal",
+    eligibilityType: "evergreen", allowedDestinations: [], excludedDestinations: [], createdAt: "2026-11-01T00:00:00Z" };
+  const catalog = [
+    { song_key: "apples-and-bananas-the-ras-box", song_name: "Apples and Bananas", artist: "The Ras Box", resolved_artwork_url: ART },
+    { song_key: "marie-claude-stashbox", song_name: "Marie Claude", artist: "Stashbox", resolved_artwork_url: ART },
+    { song_key: "no-art-the-ras-box", song_name: "No Art", artist: "The Ras Box" }
+  ];
+  const songAssets = songLinkAssets(catalog, "therasbox");
+  assert.deepEqual(songAssets.map((a) => a.id), ["songlink:apples-and-bananas-the-ras-box"]);
+  assert.equal(songLinkAssets(catalog, "stashbox").length, 1);
+  assert.equal(songLinkAssets(catalog, "elettro").length, 2);
+  assert.equal(songLinkAssets(catalog, "therasbox", ["stashbox", "the ras box"]).length, 2);
+  const songFacts = { "apples-and-bananas-the-ras-box": { shareUrl: SHARE, artworkUrl: ART } };
   const account = { socialAccountId: "fb", destination: "facebook", placement: "songlink", postsPerWeek: 7, timezone: "America/New_York" };
   assert.deepEqual(sectorsForAccount(account, settings), [SONG_LINK_SECTOR]);
-  const plan = planWeek({ assets, accounts: [account], settings, weekStart: "2026-12-07", timeZone: "America/New_York",
+  const plan = planWeek({ assets: [clip], songAssets, accounts: [account], settings, weekStart: "2026-12-07", timeZone: "America/New_York",
     now: new Date("2026-12-02T12:00:00Z"), songFacts });
   const planned = plan.slots.filter((s) => s.status === "planned");
   assert.ok(planned.length >= 1);
-  for (const s of planned) { assert.equal(s.assetId, "a1"); assert.equal(s.sector, "song-link"); }
-  // The 3-day song cooldown leaves gaps rather than repeating the song every day.
+  for (const s of planned) { assert.equal(s.assetId, "songlink:apples-and-bananas-the-ras-box"); assert.equal(s.sector, "song-link"); }
+  // The 3-day song cooldown leaves gaps rather than repeating the one song every day.
   assert.ok(plan.slots.some((s) => s.status === "gap"));
+  // Without Radio songs there is nothing to plan, even with song-tagged clips.
+  const none = planWeek({ assets: [clip], accounts: [account], settings, weekStart: "2026-12-07", timeZone: "America/New_York", now: new Date("2026-12-02T12:00:00Z"), songFacts });
+  assert.equal(none.slots.filter((s) => s.status === "planned").length, 0);
 });
 
 test("copy: a placeholder write-up with no URL, the link and artwork travel as the card", async () => {
@@ -173,18 +185,17 @@ test("AI relay radio-catalog-v1: only the Stashbox Radio song list, never throws
   assert.equal(down.ok, false);
 });
 
-test("planner: a song link ignores asset cooldowns from the account's other formats, and only other song links count for the song cooldown", () => {
+test("planner: a song link ignores the account's other formats, and only other song links count for the song cooldown", () => {
   const settings = resolvePlannerSettings({ planner: {
     pool: { kinds: ["image", "video"], aspectRatios: [] }, sectors: [{ slug: "any", priority: 1, share: 1, match: { tagsAny: ["x"] } }],
     cooldowns: { assetDays: 30, songDays: 1, productDays: 15 }, exploration: { default: 0 }
   } });
-  const asset = { id: "a1", filename: "a1.mp4", kind: "video", aspectRatioLabel: "9x16", tags: ["song:apples-and-bananas"], priority: "normal",
-    eligibilityType: "evergreen", allowedDestinations: [], excludedDestinations: [], createdAt: "2026-11-01T00:00:00Z", shopifyProductId: "p1" };
+  const songAssets = songLinkAssets([{ song_key: "apples-and-bananas", song_name: "Apples", artist: "Stashbox", resolved_artwork_url: ART }], "stashbox");
   const songFacts = { "apples-and-bananas": { shareUrl: SHARE, artworkUrl: ART } };
   const account = { socialAccountId: "fb", destination: "facebook", placement: "songlink", postsPerWeek: 7, timezone: "America/New_York" };
-  // The same clip went out as a Facebook Reel yesterday: it must not block the song link.
-  const uses = [{ socialAccountId: "fb", placement: "reel", assetId: "a1", songKey: "apples-and-bananas", shopifyProductId: "p1", at: "2026-12-06T15:00:00Z" }];
-  const plan = planWeek({ assets: [asset], accounts: [account], settings, weekStart: "2026-12-07", timeZone: "America/New_York",
+  // A Reel with the same song went out yesterday: it must not block the song link.
+  const uses = [{ socialAccountId: "fb", placement: "reel", assetId: "clip", songKey: "apples-and-bananas", at: "2026-12-06T15:00:00Z" }];
+  const plan = planWeek({ assets: [], songAssets, accounts: [account], settings, weekStart: "2026-12-07", timeZone: "America/New_York",
     now: new Date("2026-12-02T12:00:00Z"), songFacts, uses });
   assert.ok(plan.slots.filter((s) => s.status === "planned").length >= 3, "one song, 1-day song cooldown: planned most days");
 });

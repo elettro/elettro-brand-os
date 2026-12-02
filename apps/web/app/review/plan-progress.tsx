@@ -12,7 +12,7 @@ function songLinkLine(n: PlanNetworkStatus) {
   if (!s || !s.slots) return "";
   if (s.planned) return ` · ${s.planned} song link${s.planned === 1 ? "" : "s"}`;
   if (s.catalogError || !s.catalogSongs) return " · no song links: the Stashbox Radio song list could not be read";
-  if (!s.linkableSongs) return " · no song links: none of this brand's song-tagged clips is a song on Stashbox Radio";
+  if (!s.linkableSongs) return " · no song links: no Stashbox Radio songs for this brand";
   return ` · no song links: ${s.linkableSongs} Radio song${s.linkableSongs === 1 ? "" : "s"} available, all used too recently`;
 }
 
