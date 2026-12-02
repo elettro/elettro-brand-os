@@ -35,7 +35,7 @@ const CAROUSEL_MIN = 2;
 const CAROUSEL_MAX = 5;
 const BRANDS_ROOT = "/1---elettro-brand-os/brands/";
 // The planner placements this worker publishes.
-const PLACEMENTS = ["pin", "video", "carousel"];
+const PLACEMENTS = ["pin", "video", "carousel", "songlink"];
 // One post per tick keeps a backlog from bursting onto the feed.
 const POSTS_PER_TICK = 1;
 // Video processing: poll every 5 s for up to 8 minutes (Lambda timeout 15 min).
@@ -141,6 +141,16 @@ export function pinFromPost(post) {
   const title = String(post.title || description.split("\n")[0] || post.assetTitle || "").trim().slice(0, MAX_TITLE);
   if (!title) throw new Error("The post has no title or caption");
   const link = /^https:\/\/\S+$/.test(String(post.primaryLink || "")) ? post.primaryLink : null;
+  // Song link Pin (Dean 2026-12-02): the song artwork (public CDN image) as the Pin, linking to the song's own page.
+  if (post.placement === "songlink") {
+    const card = post.songLink && typeof post.songLink === "object" ? post.songLink : {};
+    const songLink = /^https:\/\/\S+$/.test(String(card.url || "")) ? card.url : link;
+    if (!songLink) throw new Error("the song link Pin has no valid link");
+    let imageUrl;
+    try { imageUrl = new URL(String(card.imageUrl || "")); } catch { throw new Error("the song link Pin has no artwork"); }
+    if (imageUrl.protocol !== "https:") throw new Error("the song link Pin has no artwork");
+    return { title, description, link: songLink, kind: "songlink", imageUrl: imageUrl.toString(), altText: String(card.title || title).slice(0, 500) };
+  }
   if (post.placement === "carousel") {
     const slides = Array.isArray(post.slides) ? post.slides : [];
     if (slides.length < CAROUSEL_MIN || slides.length > CAROUSEL_MAX) {
@@ -259,7 +269,7 @@ export async function publish(record, post, deps = {}) {
     if (!created.id) throw new Error("Pinterest returned no Pin id");
     return { pinId: created.id, url: `https://www.pinterest.com/pin/${created.id}/`, boardId: board };
   }
-  const media_source = pin.kind === "video"
+  const media_source = pin.kind === "songlink" ? { source_type: "image_url", url: pin.imageUrl } : pin.kind === "video"
     // Cover = the frame one second in, so a fade-in from black never becomes the thumbnail.
     ? { source_type: "video_id", media_id: await upload(call, post.dropboxPath, post.filename, deps), cover_image_key_frame_time: 1 }
     : { source_type: "image_url", url: await link(post.dropboxPath) };

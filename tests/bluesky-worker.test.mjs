@@ -185,7 +185,7 @@ test("the tick claims bluesky posts, publishes with the restored session, and re
   const getClient = async () => ({ client: { restore: async (did) => { restored.push(did); return "session"; } }, changed: new Set() });
   const send = async (session, rec, request) => ({ uri: `at://${DID}/app.bsky.feed.post/3k1`, url: "https://bsky.app/profile/x/post/3k1" });
   const out = await publishingTick({ callApi, getClient, find: async () => record, send, countdowns: async () => [] });
-  assert.deepEqual(calls[0], { action: "claim-due-posts", destination: "bluesky", placements: ["post", "carousel", "video"], limit: 1 });
+  assert.deepEqual(calls[0], { action: "claim-due-posts", destination: "bluesky", placements: ["post", "carousel", "video", "songlink"], limit: 1 });
   assert.equal(out.published[0].externalPostId, `at://${DID}/app.bsky.feed.post/3k1`);
   assert.match(out.published[1].error, /needs 2-4/);
   assert.deepEqual(calls.filter((c) => c.action === "finish-post").map((c) => [c.id, Boolean(c.externalPostId), Boolean(c.error)]), [["p1", true, false], ["p2", false, true]]);

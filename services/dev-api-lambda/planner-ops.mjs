@@ -289,7 +289,7 @@ async function claimDuePosts(event, connectDatabase, json) {
                  a."kind" AS "assetKind", sp."scoreBreakdown"->'gmb' AS "gmb", a."width" AS "assetWidth", a."height" AS "assetHeight",
                  a."mimeType" AS "assetMime", a."fileSizeBytes" AS "assetBytes",
                  sp."scoreBreakdown"->'slideIds' AS "slideIds",
-                 sp."scoreBreakdown"->'custom' AS "custom"`, [destination, limit, placements])).rows;
+                 sp."scoreBreakdown"->'custom' AS "custom", sp."scoreBreakdown"->'songLink' AS "songLink"`, [destination, limit, placements])).rows;
     // A carousel's images, in slide order, by the same path a single clip is posted from.
     const slideIds = [...new Set(posts.flatMap((p) => (Array.isArray(p.slideIds) ? p.slideIds : [])))];
     const slideAssets = slideIds.length ? new Map((await client.query(
@@ -316,6 +316,8 @@ async function claimDuePosts(event, connectDatabase, json) {
     // Tracked links: a link to the brand's own store/site gets its post's code (Stashbox first; off unless
     // Brand.settings.linkTracking is on). Best effort: it never stops a post from going out.
     await trackClaimedPosts(client, posts.map((p) => Object.assign(p, { destination })), new Map([...brands].map(([id, b]) => [id, b.raw])));
+    // Song link posts: the card's link is the (possibly tracked) primaryLink, so the worker attaches exactly what was tracked.
+    for (const p of posts) if (p.songLink && p.primaryLink) p.songLink = { ...p.songLink, url: p.primaryLink };
     const out = posts.map(({ slideIds: _slideIds, assetTags, brandId, plannedSynthetic, sector, assetTopic, destination: _destination, ...p }) => ({
       // Pinterest picks the brand's board; one Pinterest account serves several brands.
       ...p, brand: brands.get(brandId).slug, synthetic: plannedSynthetic === "true" || isSynthetic({ tags: assetTags }, brands.get(brandId).settings),

@@ -42,7 +42,10 @@ export type ReviewPost = {
   title: string | null; caption: string | null; hashtags: string[]; reason: string | null; sector: string | null;
   copyStatus: string | null; captionStale: boolean; asset: ReviewAsset; candidates: ReviewAsset[];
   tiktok: TiktokSettings | null; failureReason: string | null; custom?: ReviewCustom | null; why?: PostWhy | null;
+  // Song link posts: the link card the network shows (song page, title, artwork). The caption carries no URL.
+  songLink?: SongLinkCard | null;
 };
+export type SongLinkCard = { url: string; songKey: string | null; title: string; description: string; imageUrl: string | null };
 export type ReviewAccount = { socialAccountId: string; destination: string; accountName: string; externalAccountId: string | null; publishingMode: string; placement: string | null; postsPerWeek: number | null; active: boolean | null };
 // live: approved posts auto-publish · planning: planned, publisher not built · review: waiting on the network's app review
 // · integration: not connected to Elettro OS yet (never editable). The list comes from the API (publishing-formats.mjs).
@@ -52,7 +55,9 @@ export type PublishingFormat = { destination: string; placement: string; label: 
   // GMB: Review stores a posts-per-week target (at most maxPostsPerWeek) although the format is not planned yet.
   savesCadence?: boolean; maxPostsPerWeek?: number;
   // "week": Review opens this format's box per week (slow formats such as Substack galleries); "gallery" etc. replaces the word "carousel" in its image-count label.
-  defaultUnit?: "week"; slidesNoun?: string };
+  defaultUnit?: "week"; slidesNoun?: string;
+  // Advisory best-practice posts per day, shown to the right of the box (song link posts).
+  bestPerDay?: { text: string; why: string } };
 export type ReviewList = {
   ok: boolean; error?: string; brand: string; timeZone: string; weekStart: string; weeks: number; destinations: string[]; approvedWeeks?: string[];
   hasPlannerSettings: boolean; accounts: ReviewAccount[]; posts: ReviewPost[]; formats: PublishingFormat[]; maxPostsPerWeek: number;

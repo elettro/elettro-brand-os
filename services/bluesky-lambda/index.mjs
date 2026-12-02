@@ -37,7 +37,7 @@ export const IMAGE_BYTE_LIMIT = 950_000; // Bluesky refuses image blobs over 1,0
 export const VIDEO_BYTE_LIMIT = 100 * 1024 * 1024;
 const REFRESH_WINDOW_MS = 180 * 86_400_000; // confidential-client refresh tokens last up to about 180 days
 const KEEP_ALIVE_MS = 7 * 86_400_000; // an idle login is used at least this often
-const PLACEMENTS = ["post", "carousel", "video"];
+const PLACEMENTS = ["post", "carousel", "video", "songlink"];
 const POSTS_PER_TICK = 1;
 const POLL_MS = 3000;
 const POLL_LIMIT_MS = 240_000;
@@ -135,6 +135,20 @@ export function requestFromPost(post) {
   if (broken.length) throw new Error(broken.join("; "));
   const userId = String(post.channelId || "");
   const alt = String(post.altText || post.caption || post.title || "").trim().slice(0, 1000);
+  // Song link post (Dean 2026-12-02): an external embed (link card) with the song page, its title, description and the song
+  // artwork as the card picture. Bluesky never fetches the page itself, so the card is built here from the planner's record.
+  if (post.placement === "songlink") {
+    if (/https?:\/\//i.test(text)) throw new Error("a song link caption must not contain a URL; the link is attached");
+    const card = post.songLink && typeof post.songLink === "object" ? post.songLink : {};
+    let uri, thumb = null;
+    try { uri = new URL(String(card.url || post.primaryLink || "")); } catch { throw new Error("the song link post has no valid link"); }
+    if (uri.protocol !== "https:") throw new Error("the song link post has no valid link");
+    try { const t = new URL(String(card.imageUrl || "")); if (t.protocol === "https:") thumb = t.toString(); } catch {}
+    const title = String(card.title || "").trim().slice(0, 300);
+    if (!title) throw new Error("the song link post has no title");
+    return { brand: "planner", text, kind: "external", paths: [], userId,
+      external: { uri: uri.toString(), title, description: String(card.description || "").trim().slice(0, 1000), thumbUrl: thumb } };
+  }
   if (post.placement === "carousel") {
     const slides = Array.isArray(post.slides) ? post.slides : [];
     if (slides.length < 2 || slides.length > MAX_IMAGES) throw new Error(`a Bluesky multi-photo post needs 2-${MAX_IMAGES} images; this one has ${slides.length}`);
@@ -266,6 +280,13 @@ async function dropboxBytes(path) {
   return Buffer.from(await file.arrayBuffer());
 }
 
+/** A public image (the song artwork on the Stashbox Radio CDN) as bytes. */
+async function fetchImageBytes(url) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(60000) });
+  if (!response.ok) throw new Error(`artwork download failed (HTTP ${response.status})`);
+  return Buffer.from(await response.arrayBuffer());
+}
+
 /** Re-encode to a JPEG under Bluesky's blob limit, longest edge 2000 px, stepping quality (then size) down. */
 export async function prepareImage(input, deps = {}) {
   const sharp = deps.sharp || (await import("sharp")).default;
@@ -338,6 +359,19 @@ export async function publish(session, record, request, deps = {}) {
       images.push({ image: blob, alt: request.alt || "", aspectRatio: { width: img.width, height: img.height } });
     }
     post.embed = { $type: "app.bsky.embed.images", images };
+  } else if (request.kind === "external") {
+    // Link card. The thumbnail is optional: a broken artwork URL still posts the card, just without a picture.
+    const external = { uri: request.external.uri, title: request.external.title, description: request.external.description || "" };
+    if (request.external.thumbUrl) {
+      try {
+        const img = await prepare(await (deps.fetchImage || fetchImageBytes)(request.external.thumbUrl));
+        const { blob } = await xrpc(session, "POST", "com.atproto.repo.uploadBlob", { body: img.bytes, headers: { "content-type": img.mime } });
+        external.thumb = blob;
+      } catch (error) {
+        console.error("Bluesky link card thumbnail skipped:", error?.message);
+      }
+    }
+    post.embed = { $type: "app.bsky.embed.external", external };
   } else if (request.kind === "video") {
     const path = request.paths[0];
     const blob = await uploadVideo(session, record, await download(path), path.split("/").pop(), deps);

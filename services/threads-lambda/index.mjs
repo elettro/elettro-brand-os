@@ -34,7 +34,7 @@ const MAX_TEXT = 500;
 const CAROUSEL_MIN = 2;
 const CAROUSEL_MAX = 20;
 // The planner placements this worker publishes.
-const PLACEMENTS = ["post", "carousel"];
+const PLACEMENTS = ["post", "carousel", "songlink"];
 // One post per tick keeps a backlog from bursting onto the feed.
 const POSTS_PER_TICK = 1;
 // Video containers take a while to process; poll every 5 s for up to 4 minutes (Lambda timeout 5 min).
@@ -151,7 +151,23 @@ export function postText(caption, hashtags = []) {
   return withTag.length <= MAX_TEXT ? withTag : body.slice(0, MAX_TEXT);
 }
 
+/** The https link a song link post attaches, or throws. */
+export function songLinkUrl(post) {
+  let url;
+  try { url = new URL(String(post?.songLink?.url || post?.primaryLink || "")); } catch { throw new Error("the song link post has no valid link"); }
+  if (url.protocol !== "https:") throw new Error("the song link post has no valid link");
+  return url.toString();
+}
+
 export function requestFromPost(post) {
+  // Song link post (Dean 2026-12-02): a text post with the song page as its link preview (link_attachment); the caption
+  // carries no URL, Threads builds the card from the page's Open Graph tags (song artwork).
+  if (post.placement === "songlink") {
+    const text = postText(post.caption, post.hashtags);
+    if (!text) throw new Error("the song link post has no write-up");
+    if (/https?:\/\//i.test(text)) throw new Error("a song link caption must not contain a URL; the link is attached");
+    return { brand: "planner", text, dropboxPath: null, mediaType: "TEXT", linkAttachment: songLinkUrl(post), userId: String(post.channelId || "") };
+  }
   if (post.placement === "carousel") {
     const slides = Array.isArray(post.slides) ? post.slides : [];
     if (slides.length < CAROUSEL_MIN || slides.length > CAROUSEL_MAX) {
@@ -235,7 +251,9 @@ export async function publish(record, request, deps = {}) {
       await wait(pollMs);
     }
   };
-  const params = { media_type: request.mediaType, ...(request.text ? { text: request.text } : {}) };
+  const params = { media_type: request.mediaType, ...(request.text ? { text: request.text } : {}),
+    // Threads API: link_attachment on a TEXT post shows that URL as a link preview card.
+    ...(request.mediaType === "TEXT" && request.linkAttachment ? { link_attachment: request.linkAttachment } : {}) };
   if (request.mediaType === "CAROUSEL") {
     const items = [];
     for (const path of request.slidePaths) {

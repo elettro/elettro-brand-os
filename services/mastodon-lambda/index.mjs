@@ -29,7 +29,7 @@ export const MAX_IMAGES = 4;
 export const IMAGE_BYTE_LIMIT = 16 * 1024 * 1024; // mastodon.social
 export const VIDEO_BYTE_LIMIT = 99 * 1024 * 1024; // mastodon.social
 export const MAX_ALT = 1500;
-const PLACEMENTS = ["post", "carousel", "video"];
+const PLACEMENTS = ["post", "carousel", "video", "songlink"];
 const POSTS_PER_TICK = 1;
 const POLL_MS = 3000;
 const POLL_LIMIT_MS = 240_000;
@@ -103,6 +103,21 @@ export function requestFromPost(post) {
   if (!ACCOUNT_KEY.test(accountKey)) throw new Error("This post's Mastodon account is not linked (reconnect it on /connections)");
   const alt = String(post.altText || post.caption || post.title || "").trim().slice(0, MAX_ALT);
   const idempotencyKey = `elettro-os-${post.id}`; // a retried claim can never publish the same post twice
+  // Song link post (Dean 2026-12-02): Mastodon has no link field, so the song page URL goes on its own line after the
+  // write-up and the server builds the preview card (song artwork) from the page's Open Graph tags. No media is attached
+  // (a post with media shows no card).
+  if (post.placement === "songlink") {
+    let url;
+    try { url = new URL(String(post.songLink?.url || post.primaryLink || "")); } catch { throw new Error("the song link post has no valid link"); }
+    if (url.protocol !== "https:") throw new Error("the song link post has no valid link");
+    if (/https?:\/\//i.test(String(post.caption || ""))) throw new Error("a song link caption must not contain a URL; the link is added here");
+    const link = url.toString();
+    const tags = (post.hashtags || []).map((h) => String(h).replace(/^#/, "").replace(/[^\p{L}\p{N}_]/gu, "")).filter(Boolean).slice(0, MAX_TAGS);
+    const tail = `\n${link}` + (tags.length ? "\n\n" + tags.map((t) => "#" + t).join(" ") : "");
+    const body = truncate(String(post.caption || "").trim(), MAX_TEXT - chars(tail));
+    if (!body) throw new Error("the song link post has no write-up");
+    return { brand: "planner", text: body + tail, kind: "text", paths: [], alt: "", accountKey, idempotencyKey };
+  }
   if (post.placement === "carousel") {
     const slides = Array.isArray(post.slides) ? post.slides : [];
     if (slides.length < 2 || slides.length > MAX_IMAGES) throw new Error(`a Mastodon multi-photo post needs 2-${MAX_IMAGES} images; this one has ${slides.length}`);

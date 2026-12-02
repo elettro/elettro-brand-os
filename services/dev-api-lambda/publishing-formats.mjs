@@ -15,6 +15,34 @@
  * rule: the planner's pool rule for the placement when the brand's planner settings don't set one
  * (photo formats take images, not the brand's default vertical video pool).
  */
+// Brands that get song link posts (Dean 2026-12-02: Stashbox and The Ras Box songs live on Stashbox Radio; Elettro too).
+export const SONG_LINK_BRANDS = ["stashbox", "therasbox", "elettro"];
+export const SONG_LINK_PLACEMENT = "songlink";
+
+/**
+ * One "Song link posts" format per network. status "planning" = planned and published by the network's worker, not yet
+ * seen publishing on schedule; "integration" = shown with the reason, never planned. bestPerDay is advisory (Review shows it).
+ */
+function songLinkFormats() {
+  const base = { placement: SONG_LINK_PLACEMENT, label: "Song link posts", brands: SONG_LINK_BRANDS, rule: { kinds: ["image", "video"], aspectRatios: [] } };
+  return [
+    { ...base, destination: "facebook", status: "planning", bestPerDay: { text: "1", why: "Facebook shows link posts to fewer people than photos and Reels; one a day keeps the Page healthy" },
+      note: "Page post with the song link attached; Facebook builds the card (artwork, title) from the song page" },
+    { ...base, destination: "threads", status: "planning", bestPerDay: { text: "1", why: "Threads ranks posts with links lower; keep most posts native" },
+      note: "Text post with the song link attached as a link preview" },
+    { ...base, destination: "linkedin", status: "planning", bestPerDay: { text: "1 (2-3 a week)", why: "LinkedIn gives external links less reach; weekdays only" },
+      note: "Article post: the song link, its title and the song artwork as the card picture (LinkedIn doesn't read the page)" },
+    { ...base, destination: "bluesky", status: "planning", bestPerDay: { text: "1-2", why: "Bluesky does not penalise links; the 25% promo cap still applies to the whole feed" },
+      note: "Post with a link card (song artwork, title) and no URL in the text" },
+    { ...base, destination: "mastodon", status: "planning", bestPerDay: { text: "1-2", why: "No link penalty, but the timeline is chronological and followers dislike floods" },
+      note: "Mastodon has no link field: the URL stays at the end of the text and the server builds the card from the song page" },
+    { ...base, destination: "pinterest", status: "planning", bestPerDay: { text: "2-5", why: "Every Pin is a link; fresh Pins a day work best" },
+      note: "Pin of the song artwork that links to the song page" },
+    { ...base, destination: "instagram", status: "integration", note: "Instagram has no link cards and links in captions can't be tapped" },
+    { ...base, destination: "x", status: "integration", note: "No URLs on X (Dean 2026-11-07): a link post costs $0.20" }
+  ];
+}
+
 export const PUBLISHING_FORMATS = [
   { destination: "instagram", placement: "reel", label: "Reels", status: "live" },
   { destination: "instagram", placement: "story", label: "Stories", status: "live" },
@@ -91,6 +119,11 @@ export const PUBLISHING_FORMATS = [
     rule: { kinds: ["video"], aspectRatios: [], maxDurationBucket: "1-3min" } },
   // savesCadence: the Review box stores a target (3 a day at most, Dean 2026-11-04) but the planner still skips GMB:
   // planning is by destination (PLANNABLE_DESTINATIONS), which excludes it until the GMB planner exists.
+  // Song link posts (Dean 2026-12-02): a link to one song's own page on stashbox.com/radio (radio/song/<song_key>/, whose
+  // Open Graph tags carry the song's 16x9 artwork), sent in the network's link field so it shows as a link card with the
+  // graphic. The caption is a short write-up about the song with no URL in it. Only the brands in SONG_LINK_BRANDS see them.
+  // bestPerDay: the advisory number Review shows next to the box (link posts reach fewer people than native media).
+  ...songLinkFormats(),
   { destination: "gmb", placement: "update", label: "Update posts", status: "integration", savesCadence: true, maxPostsPerWeek: 21, note: "Posts per day is saved (3 a day at most). Profiles connected; publisher built (services/gmb-lambda) for Update posts (Offers parked, Events wait for a real show). Review → Plan plans them (gmb-planner.mjs); Stashbox goes out without approval" }
 ];
 
@@ -99,6 +132,10 @@ export const MAX_POSTS_PER_DAY = 14;
 export const MAX_POSTS_PER_WEEK = MAX_POSTS_PER_DAY * 7;
 
 export const isPlannable = (f) => f && f.status !== "integration";
+/** Whether a format applies to a brand: most do; song link posts only to SONG_LINK_BRANDS. */
+export const formatForBrand = (f, brandSlug) => Boolean(f) && (!Array.isArray(f.brands) || f.brands.includes(String(brandSlug || "")));
+/** The formats a brand's Review page shows. */
+export const formatsForBrand = (brandSlug) => PUBLISHING_FORMATS.filter((f) => formatForBrand(f, brandSlug));
 /** Whether Review may store a posts-per-week number for the format (planned formats, and GMB's saved target). */
 export const canSaveCadence = (f) => Boolean(f) && (isPlannable(f) || f.savesCadence === true);
 export const formatOf = (destination, placement) =>

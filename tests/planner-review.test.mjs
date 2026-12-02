@@ -195,8 +195,9 @@ test("list hands the page every publishing format, without planner rules, and ea
     externalAccountId: "UC1", publishingMode: "approval", placement: "short", postsPerWeek: 21, active: true }] }]]);
   const r = await handlePlannerReview(event, { brand: "stashbox", action: "list" }, async () => client, json);
   assert.equal(r.statusCode, 200);
-  assert.equal(r.body.formats.length, 37);
-  assert.ok(r.body.formats.every((f) => !("rule" in f)));
+  // 37 formats plus the 8 song link formats Stashbox gets (SolarMeister etc. get 37).
+  assert.equal(r.body.formats.length, 45);
+  assert.ok(r.body.formats.every((f) => !("rule" in f) && !("brands" in f)));
   assert.equal(r.body.formats.find((f) => f.destination === "gmb").status, "integration");
   assert.equal(r.body.maxPostsPerWeek, 98);
   assert.equal(r.body.accounts[0].socialAccountId, "sa-yt");
