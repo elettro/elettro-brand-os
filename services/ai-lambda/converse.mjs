@@ -1,6 +1,8 @@
 // Bedrock relay for the dev-api (2026-11-07). The dev-api runs inside the VPC, which has no route to
 // Bedrock (no NAT, no bedrock-runtime endpoint), so it hands its model calls to this Lambda, which runs
-// outside the VPC. IAM-only: no HTTP route, no Function URL. One action, `converse-v1`, text in, text out.
+// outside the VPC. IAM-only: no HTTP route, no Function URL. Actions: `converse-v1` (text in, text out) and
+// `radio-catalog-v1` (2026-12-02): the dev-api cannot reach the public Stashbox Radio song list either, so this Lambda
+// fetches it for the planner (song link posts and the radio sectors need each song's key and artwork).
 
 export const DEFAULT_ALLOWED_MODELS = ["us.anthropic.claude-haiku-5-5", "global.anthropic.claude-haiku-5-5"];
 export const LIMITS = { systemChars: 400_000, userChars: 800_000, maxTokens: 8000, timeoutMs: 50_000 };
@@ -35,8 +37,37 @@ export async function converse(request, send) {
   return { text, stopReason: result.stopReason || null, usage: result.usage || null };
 }
 
+// Only the Stashbox Radio song list may be fetched, so the relay is not a general web proxy.
+export const DEFAULT_CATALOG_HOSTS = ["fmexmp5o52.execute-api.us-east-1.amazonaws.com"];
+export const CATALOG_LIMITS = { timeoutMs: 15_000, maxBytes: 4_000_000 };
+
+export function catalogUrlAllowed(url, env = process.env) {
+  let u;
+  try { u = new URL(String(url)); } catch { return false; }
+  const hosts = String(env.AI_CATALOG_HOSTS || "").split(",").map((s) => s.trim()).filter(Boolean);
+  return u.protocol === "https:" && !u.username && !u.password && (hosts.length ? hosts : DEFAULT_CATALOG_HOSTS).includes(u.hostname)
+    && /\/radio\/songs\/?$/.test(u.pathname);
+}
+
+/** Fetch the radio song list. Never throws. */
+export async function radioCatalog(event, fetchImpl = fetch, env = process.env) {
+  if (!catalogUrlAllowed(event?.url, env)) return { ok: false, error: "URL not allowed" };
+  try {
+    const response = await fetchImpl(event.url, { cache: "no-store", signal: AbortSignal.timeout(CATALOG_LIMITS.timeoutMs) });
+    if (!response.ok) return { ok: false, error: `Radio catalog request failed: ${response.status}` };
+    const text = await response.text();
+    if (text.length > CATALOG_LIMITS.maxBytes) return { ok: false, error: "Radio catalog too large" };
+    const data = JSON.parse(text);
+    if (!Array.isArray(data?.songs)) return { ok: false, error: "Radio catalog response has no songs array" };
+    return { ok: true, songs: data.songs };
+  } catch (error) {
+    return { ok: false, error: `${error?.name || "Error"}: ${error?.message || "Radio catalog fetch failed"}` };
+  }
+}
+
 /** Never throws: errors come back as { ok:false, error } so the caller can fall back to rules-only. */
-export async function handleEvent(event, send, env = process.env) {
+export async function handleEvent(event, send, env = process.env, fetchImpl = fetch) {
+  if (event?.action === "radio-catalog-v1") return radioCatalog(event, fetchImpl, env);
   const parsed = parseRequest(event, env);
   if (!parsed.ok) return parsed;
   const started = Date.now();

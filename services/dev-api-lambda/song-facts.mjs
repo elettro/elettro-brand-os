@@ -67,10 +67,31 @@ export function buildSongFacts(slugs, catalog, { radioBaseUrl = "https://stashbo
   return facts;
 }
 
-export async function fetchRadioCatalog(url, { timeoutMs = 10000 } = {}) {
+/**
+ * The Stashbox Radio song list. In AWS the dev-api runs inside the VPC with no route to the internet, so when
+ * AI_FUNCTION_NAME is set the list is fetched by the AI relay Lambda (services/ai-lambda, action radio-catalog-v1),
+ * which runs outside the VPC. Without it (local runs, tests) it is fetched directly.
+ */
+export async function fetchRadioCatalog(url, { timeoutMs = 10000, functionName = process.env.AI_FUNCTION_NAME, lambdaSend = defaultLambdaSend } = {}) {
+  if (functionName) {
+    const result = await lambdaSend({ FunctionName: functionName, InvocationType: "RequestResponse",
+      Payload: Buffer.from(JSON.stringify({ action: "radio-catalog-v1", url })) });
+    if (result.FunctionError) throw new Error(`Radio catalog relay failed (${result.FunctionError})`);
+    let out;
+    try { out = JSON.parse(Buffer.from(result.Payload || []).toString("utf8")); } catch { throw new Error("Radio catalog relay returned unreadable output"); }
+    if (!out || out.ok !== true || !Array.isArray(out.songs)) throw new Error(`Radio catalog relay: ${out?.error || "no songs"}`);
+    return out.songs;
+  }
   const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
   if (!response.ok) throw new Error(`Radio catalog request failed: ${response.status}`);
   const data = await response.json();
   if (!Array.isArray(data?.songs)) throw new Error("Radio catalog response has no songs array");
   return data.songs;
+}
+
+let lambdaClient;
+async function defaultLambdaSend(input) {
+  const { LambdaClient, InvokeCommand } = await import("@aws-sdk/client-lambda");
+  lambdaClient = lambdaClient || new LambdaClient({ region: process.env.AWS_REGION || "us-east-1", maxAttempts: 4 });
+  return lambdaClient.send(new InvokeCommand(input), { abortSignal: AbortSignal.timeout(30000) });
 }
