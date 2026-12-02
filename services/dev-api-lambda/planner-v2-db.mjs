@@ -10,6 +10,18 @@ import { writeWeekCopy } from "./copywriter.mjs";
 import { PLANNABLE_DESTINATIONS, PUBLISHING_FORMATS, isPlannable, formatOf, formatForBrand } from "./publishing-formats.mjs";
 import { makeReporter, writeNetwork, continueChain } from "./plan-runs.mjs";
 
+/** What the Review progress panel says about song link posts: planned, or why none could be (song list, Radio pages). */
+export function songLinkSummary(plan, songFacts, catalogStatus) {
+  const slots = (plan.slots || []).filter((s) => isSongLinkPlacement(s.placement));
+  return {
+    planned: slots.filter((s) => s.status === "planned").length,
+    slots: slots.length,
+    catalogSongs: catalogStatus?.songs || 0,
+    catalogError: catalogStatus?.error ? String(catalogStatus.error).slice(0, 120) : null,
+    linkableSongs: Object.values(songFacts || {}).filter((f) => f.shareUrl && f.artworkUrl).length
+  };
+}
+
 // Stashbox Radio's public song list (the Stashbox planner seed's radioSongsUrl), used for song link posts of brands without their own source.
 const DEFAULT_RADIO_SONGS_URL = "https://fmexmp5o52.execute-api.us-east-1.amazonaws.com/default/stashbox-radio-api-dev/radio/songs";
 
@@ -206,17 +218,17 @@ async function planWeekInner(event, connectDatabase, json, { modelId = process.e
     // With replacePlanned, this week's still-unapproved posts are about to be replaced, so they don't count.
     const replacePlanned = apply && event.replacePlanned === true;
     const used = (await client.query(
-      `SELECT pl."socialAccountId", pl."assetId", pl."publishedAt" AS "at", a."tags", a."contentGroup", a."shopifyProductId", a."filename"
+      `SELECT pl."socialAccountId", pl."placement", pl."assetId", pl."publishedAt" AS "at", a."tags", a."contentGroup", a."shopifyProductId", a."filename"
        FROM "PublicationLedger" pl JOIN "Asset" a ON a."id" = pl."assetId"
        WHERE pl."brandId" = $1 AND pl."publishedAt" >= $2::timestamp - INTERVAL '90 days'
        UNION ALL
-       SELECT sp."socialAccountId", sp."assetId", sp."scheduledFor" AS "at", a."tags", a."contentGroup", a."shopifyProductId", a."filename"
+       SELECT sp."socialAccountId", sp."placement", sp."assetId", sp."scheduledFor" AS "at", a."tags", a."contentGroup", a."shopifyProductId", a."filename"
        FROM "ScheduledPost" sp JOIN "Asset" a ON a."id" = sp."assetId"
        WHERE sp."brandId" = $1 AND sp."status" IN ('planned','approved','paused','queued','publishing','processing')
          AND sp."scheduledFor" >= $2::timestamp - INTERVAL '90 days' AND sp."scheduledFor" < $3::timestamp + INTERVAL '90 days'
          AND NOT ($4::boolean AND sp."status" = 'planned' AND sp."scheduledFor" >= $5 AND sp."scheduledFor" < $3)`,
       [brand.id, from, to, replacePlanned, notBefore])).rows;
-    const uses = used.map((u) => ({ socialAccountId: u.socialAccountId, assetId: u.assetId, at: new Date(u.at).toISOString(),
+    const uses = used.map((u) => ({ socialAccountId: u.socialAccountId, placement: u.placement, assetId: u.assetId, at: new Date(u.at).toISOString(),
       songKey: songKeyOf(u), contentGroup: u.contentGroup, shopifyProductId: u.shopifyProductId, filename: u.filename }));
     // In a multi-week preview, the earlier weeks' picks exist only in memory; they count like scheduled posts.
     if (Array.isArray(event.priorUses)) uses.push(...event.priorUses);
@@ -379,7 +391,8 @@ async function planWeekInner(event, connectDatabase, json, { modelId = process.e
       }
       await client.query("COMMIT");
       if (report) {
-        await report.done({ posts: inserted, ai: response.copyWriter.ai, template: response.copyWriter.template, gaps: (plan.gaps || []).length });
+        await report.done({ posts: inserted, ai: response.copyWriter.ai, template: response.copyWriter.template, gaps: (plan.gaps || []).length,
+          ...(accounts.some((a) => isSongLinkPlacement(a.placement)) ? { songLinks: songLinkSummary(plan, songFacts, catalogStatus) } : {}) });
         await report.flush();
       }
       return json(200, { ...response, removedPlanned: removed, inserted });
@@ -407,7 +420,7 @@ export async function runPlanWeeks(event, connectDatabase, json, options) {
     if (r.status !== 200) return json(r.status, { ...r.body, failedWeek: i + 1, completedWeeks: results.map((w) => w.weekStart) });
     results.push(r.body);
     for (const s of r.body.slots.filter((x) => x.status === "planned")) {
-      priorUses.push({ socialAccountId: s.socialAccountId, assetId: s.assetId, at: s.scheduledFor, songKey: s.songKey,
+      priorUses.push({ socialAccountId: s.socialAccountId, placement: s.placement, assetId: s.assetId, at: s.scheduledFor, songKey: s.songKey,
         contentGroup: s.contentGroup || null, shopifyProductId: null, filename: s.filename });
     }
     weekStart = addDaysToYmd(r.body.weekStart, 7);

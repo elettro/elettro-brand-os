@@ -6,10 +6,20 @@ import type { PlanNetworkStatus, PlanWeekStatus } from "@/lib/planner-review";
 // runs, and as a one-line summary once every network has finished (Dean, 2026-11-07).
 const STEP: Record<string, string> = { loading: "starting", picking: "picking posts", writing: "writing captions", saving: "saving" };
 
+// Why a network planned no song link posts, in plain words (Dean, 2026-12-02).
+function songLinkLine(n: PlanNetworkStatus) {
+  const s = n.songLinks;
+  if (!s || !s.slots) return "";
+  if (s.planned) return ` · ${s.planned} song link${s.planned === 1 ? "" : "s"}`;
+  if (s.catalogError || !s.catalogSongs) return " · no song links: the Stashbox Radio song list could not be read";
+  if (!s.linkableSongs) return " · no song links: none of this brand's song-tagged clips is a song on Stashbox Radio";
+  return ` · no song links: ${s.linkableSongs} Radio song${s.linkableSongs === 1 ? "" : "s"} available, all used too recently`;
+}
+
 function line(n: PlanNetworkStatus) {
   if (n.state === "queued") return "waiting";
   if (n.state === "running") return n.step === "writing" && n.total ? `writing captions ${n.done || 0}/${n.total}` : STEP[n.step || "loading"] || "working";
-  if (n.state === "done") return n.skipped ? "nothing to plan (0 per day)" : `${n.posts ?? 0} posts${n.ai ? ` · ${n.ai} AI captions` : ""}`;
+  if (n.state === "done") return n.skipped ? "nothing to plan (0 per day)" : `${n.posts ?? 0} posts${n.ai ? ` · ${n.ai} AI captions` : ""}${songLinkLine(n)}`;
   if (n.state === "stalled") return "stopped (timed out)";
   return n.error || "failed";
 }

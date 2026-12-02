@@ -617,10 +617,19 @@ export function planWeek({ assets, accounts, settings, weekStart, timeZone, uses
     const weekStartMs = localDateTimeToUtc(weekStart, "00:00", timeZone).getTime();
     const thisWeek = history.filter((u) => new Date(u.at).getTime() >= weekStartMs);
 
+    // A song link post links to a song; its asset is only the planning record. So it ignores asset and product
+    // cooldowns (the same merch clip may be a Reel this week), and the song cooldown counts only other song links.
+    // Likewise a song link use never blocks an asset or song for the account's other formats.
+    const songLinkSlot = isSongLinkPlacement(slot.placement);
     const blockedBy = (asset) => {
       const song = songKeyOf(asset);
       for (const u of history) {
+        if (isSongLinkPlacement(u.placement) !== songLinkSlot) continue;
         const gapDays = Math.abs(at.getTime() - new Date(u.at).getTime()) / DAY_MS;
+        if (songLinkSlot) {
+          if (song && u.songKey === song && gapDays < cd.songDays) return "song-cooldown";
+          continue;
+        }
         if (u.assetId === asset.id && gapDays < cd.assetDays) return "asset-cooldown";
         if (song && u.songKey === song && gapDays < cd.songDays) return "song-cooldown";
         if (asset.shopifyProductId && u.shopifyProductId === asset.shopifyProductId && gapDays < cd.productDays) return "product-cooldown";
@@ -749,7 +758,7 @@ export function planWeek({ assets, accounts, settings, weekStart, timeZone, uses
     const song = songKeyOf(asset);
     for (const id of slideIds || [asset.id]) {
       const a = assetById.get(id);
-      planned.push({ socialAccountId: slot.socialAccountId, assetId: id, songKey: songKeyOf(a),
+      planned.push({ socialAccountId: slot.socialAccountId, placement: slot.placement, assetId: id, songKey: songKeyOf(a),
         shopifyProductId: a.shopifyProductId || null, contentGroup: a.contentGroup || null, at: slot.scheduledFor });
     }
     if (fallbackFrom) gaps.push({ slotId: slot.slotId, destination: slot.destination, ymd: slot.ymd, sector: fallbackFrom,

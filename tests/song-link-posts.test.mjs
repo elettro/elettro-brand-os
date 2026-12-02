@@ -172,3 +172,26 @@ test("AI relay radio-catalog-v1: only the Stashbox Radio song list, never throws
   const down = await handleEvent({ action: "radio-catalog-v1", url: URL_ }, null, {}, async () => new Response("x", { status: 502 }));
   assert.equal(down.ok, false);
 });
+
+test("planner: a song link ignores asset cooldowns from the account's other formats, and only other song links count for the song cooldown", () => {
+  const settings = resolvePlannerSettings({ planner: {
+    pool: { kinds: ["image", "video"], aspectRatios: [] }, sectors: [{ slug: "any", priority: 1, share: 1, match: { tagsAny: ["x"] } }],
+    cooldowns: { assetDays: 30, songDays: 1, productDays: 15 }, exploration: { default: 0 }
+  } });
+  const asset = { id: "a1", filename: "a1.mp4", kind: "video", aspectRatioLabel: "9x16", tags: ["song:apples-and-bananas"], priority: "normal",
+    eligibilityType: "evergreen", allowedDestinations: [], excludedDestinations: [], createdAt: "2026-11-01T00:00:00Z", shopifyProductId: "p1" };
+  const songFacts = { "apples-and-bananas": { shareUrl: SHARE, artworkUrl: ART } };
+  const account = { socialAccountId: "fb", destination: "facebook", placement: "songlink", postsPerWeek: 7, timezone: "America/New_York" };
+  // The same clip went out as a Facebook Reel yesterday: it must not block the song link.
+  const uses = [{ socialAccountId: "fb", placement: "reel", assetId: "a1", songKey: "apples-and-bananas", shopifyProductId: "p1", at: "2026-12-06T15:00:00Z" }];
+  const plan = planWeek({ assets: [asset], accounts: [account], settings, weekStart: "2026-12-07", timeZone: "America/New_York",
+    now: new Date("2026-12-02T12:00:00Z"), songFacts, uses });
+  assert.ok(plan.slots.filter((s) => s.status === "planned").length >= 3, "one song, 1-day song cooldown: planned most days");
+});
+
+test("songLinkSummary says why no song link was planned", async () => {
+  const { songLinkSummary } = await import("../services/dev-api-lambda/planner-v2-db.mjs");
+  const plan = { slots: [{ placement: "songlink", status: "gap" }, { placement: "reel", status: "planned" }] };
+  assert.deepEqual(songLinkSummary(plan, {}, { songs: 0, error: "timeout" }), { planned: 0, slots: 1, catalogSongs: 0, catalogError: "timeout", linkableSongs: 0 });
+  assert.equal(songLinkSummary(plan, { a: { shareUrl: SHARE, artworkUrl: ART } }, { songs: 90 }).linkableSongs, 1);
+});
