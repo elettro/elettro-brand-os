@@ -504,7 +504,7 @@ export const handler = async (event = {}) => {
     return json(200, {
       ok: true,
       message: hasMore
-        ? "Dropbox sync paused before timeout; run again to continue from saved cursor"
+        ? "Dropbox sync paused before timeout; run again with {\"cursor\": <the returned cursor>} to continue (nothing is saved server-side, an empty payload restarts from the first page)"
         : "Dropbox sync completed",
       pagesProcessed,
       received,
