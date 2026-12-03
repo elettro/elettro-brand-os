@@ -200,3 +200,12 @@ test("inside the Stashbox app, Listen hands the song to the app's player", () =>
   const s = sortActions([{ type: "song", listen, buy: "https://shop.example/p" }], "stashbox");
   assert.deepEqual(s.links.map((b) => b.url), ["stashboxradio://song/palm-trees%20live", "https://shop.example/p?utm_source=ar"]);
 });
+
+import { withSongTime } from "../apps/ar-viewer/src/logic.js";
+
+test("Listen in the app carries on from where the scanner was", () => {
+  assert.equal(withSongTime("stashboxradio://song/a", 42.537), "stashboxradio://song/a?t=42.5");
+  assert.equal(withSongTime("stashboxradio://song/a?t=9", 12), "stashboxradio://song/a?t=12");
+  assert.equal(withSongTime("stashboxradio://song/a", 0.4), "stashboxradio://song/a"); // just started: from the top
+  assert.equal(withSongTime("https://stashbox.com/radio/?song=a", 42), "https://stashbox.com/radio/?song=a");
+});

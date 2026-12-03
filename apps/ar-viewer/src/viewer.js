@@ -1,4 +1,4 @@
-import { parsePath, localizeUrls, resolveRoute, mergeSets, resolveEntry, planeFor, sortActions, galleryIndex, withUtm, targetData, chunk, savings, eventRef, nearestToCentre, rememberSong, listenUrl } from "/viewer/logic.js";
+import { parsePath, localizeUrls, resolveRoute, mergeSets, resolveEntry, planeFor, sortActions, galleryIndex, withUtm, targetData, chunk, savings, eventRef, nearestToCentre, rememberSong, listenUrl, withSongTime, APP_SONG_LINK } from "/viewer/logic.js";
 import { renderForm, renderCalculator, renderScratch } from "/viewer/sheet.js";
 
 const $ = (id) => document.getElementById(id);
@@ -403,6 +403,10 @@ function startScene(set) {
     for (const b of exp.s.links) {
       const a = document.createElement("a");
       a.className = "btn primary"; a.textContent = b.label; a.href = b.url; if (/^https?:/i.test(b.url)) { a.target = "_blank"; a.rel = "noopener"; }
+      // Listen inside the Stashbox app: the app's player carries on from this moment, so this copy stops first (never two playing).
+      if (b.url.startsWith(APP_SONG_LINK) && exp.video) {
+        a.addEventListener("click", () => { const m = exp.video; a.href = withSongTime(b.url, m.currentTime); m.pause(); m.muted = true; });
+      }
       bar.append(a);
     }
     const video = exp.video;

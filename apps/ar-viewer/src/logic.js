@@ -162,6 +162,12 @@ export function listenUrl(listen, app) {
   return withUtm(listen);
 }
 
+/** An app song link that carries on from `seconds` into the song (stashboxradio://song/<key>?t=42.5). Other links stay as they are. */
+export function withSongTime(url, seconds) {
+  if (!String(url || "").startsWith(APP_SONG_LINK) || !(seconds > 1)) return url;
+  return String(url).split("?")[0] + "?t=" + (Math.round(seconds * 10) / 10);
+}
+
 export function songButtons(song, app = "") {
   if (!song) return [];
   const out = [];
