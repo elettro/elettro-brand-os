@@ -98,6 +98,21 @@ export function withUtm(url) {
  * All AR addresses serve identical content, so a URL on a known AR host is pointed at the address the visitor is on. The 8th Wall
  * engine wants target images as absolute URLs, so the result keeps the origin. `hosts` is the set of AR hostnames from /domains.json.
  */
+// The Stashbox Radio clip CDN. A WebGL video texture (the clip playing ON the cover) needs the clip to be readable
+// cross-origin, and this CDN does not say it is, so the cover showed only the artwork. The AR CloudFront distribution
+// forwards /songs/* to this CDN (docs/ar/AWS-SETUP.md), which makes the same clip same-origin for the viewer.
+export const RADIO_CLIP_HOSTS = new Set(["d34ez960394y8w.cloudfront.net"]);
+
+/** A Radio clip address as the same-origin /songs/... path on the AR host, for the on-cover video texture. */
+export function sameOriginClip(url, origin, hosts = RADIO_CLIP_HOSTS) {
+  try {
+    const u = new URL(url);
+    return hosts.has(u.hostname.toLowerCase()) && u.pathname.startsWith("/songs/") && /^https:\/\//.test(origin || "") ? origin + u.pathname + u.search : url;
+  } catch {
+    return url;
+  }
+}
+
 export function localizeUrls(value, hosts, origin) {
   if (typeof value === "string") {
     if (!/^https?:\/\//i.test(value)) return value;

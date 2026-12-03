@@ -158,7 +158,7 @@ test("localizeUrls points known AR hosts at the visitor's own address and leaves
   assert.equal(set.qrs.covers.manifest.startsWith("https://ar.elettro.com"), true, "input is not mutated");
 });
 
-import { songButtons, nearestToCentre, rememberSong, forgetSong, swipeRemoves } from "../apps/ar-viewer/src/logic.js";
+import { songButtons, nearestToCentre, rememberSong, forgetSong, swipeRemoves, sameOriginClip } from "../apps/ar-viewer/src/logic.js";
 test("a Radio song gives Listen and Buy buttons before any hand-added link", () => {
   const song = { type: "song", listen: "https://stashbox.com/radio/?song=a", buy: "https://stashbox.ai/search?q=a" };
   assert.deepEqual(songButtons(song).map((b) => b.label), ["Listen", "Buy"]);
@@ -223,4 +223,13 @@ test("swipeRemoves needs a clear swipe to the left", () => {
   assert.equal(swipeRemoves(-60, 0, 320), false);   // too short
   assert.equal(swipeRemoves(150, 0, 320), false);   // right, not left
   assert.equal(swipeRemoves(-150, 140, 320), false); // mostly a scroll
+});
+
+test("sameOriginClip moves Radio clips onto the AR host, leaves everything else alone", () => {
+  const clip = "https://d34ez960394y8w.cloudfront.net/songs/stashbox/tracks/x/clip.mp4";
+  assert.equal(sameOriginClip(clip, "https://ar.stashbox.com"), "https://ar.stashbox.com/songs/stashbox/tracks/x/clip.mp4");
+  assert.equal(sameOriginClip("https://other.test/songs/a.mp4", "https://ar.stashbox.com"), "https://other.test/songs/a.mp4");
+  assert.equal(sameOriginClip("https://d34ez960394y8w.cloudfront.net/other/a.mp4", "https://ar.stashbox.com"), "https://d34ez960394y8w.cloudfront.net/other/a.mp4");
+  assert.equal(sameOriginClip(clip, "http://localhost:8080"), clip); // local testing keeps the CDN address
+  assert.equal(sameOriginClip("not a url", "https://ar.stashbox.com"), "not a url");
 });

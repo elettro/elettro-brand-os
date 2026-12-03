@@ -1,4 +1,4 @@
-import { parsePath, localizeUrls, resolveRoute, mergeSets, resolveEntry, planeFor, sortActions, galleryIndex, withUtm, targetData, chunk, savings, eventRef, nearestToCentre, rememberSong, forgetSong, swipeRemoves, listenUrl, withSongTime, APP_SONG_LINK } from "/viewer/logic.js";
+import { parsePath, localizeUrls, resolveRoute, mergeSets, resolveEntry, planeFor, sortActions, galleryIndex, withUtm, targetData, chunk, savings, eventRef, nearestToCentre, rememberSong, forgetSong, swipeRemoves, listenUrl, withSongTime, sameOriginClip, APP_SONG_LINK } from "/viewer/logic.js";
 import { renderForm, renderCalculator, renderScratch } from "/viewer/sheet.js";
 
 const $ = (id) => document.getElementById(id);
@@ -336,12 +336,14 @@ function startScene(set) {
     // The song's VEC clips (the videos stashbox.com/radio plays over it), one after another in a shuffled order, muted: the
     // sound is the song itself. The artwork shows until the first clip plays, and stays if none can play.
     const clips = shuffleList(Array.isArray(action.clips) ? action.clips : []);
+    // The on-cover texture reads the clip through the AR host (same origin); the on-screen card below plays the original.
+    const texClips = clips.map((u) => sameOriginClip(u, location.origin));
     let video = null, ci = 0, failures = 0, on = false;
     if (clips.length) {
       video = Object.assign(document.createElement("video"), { id: `sv-${trigger.id}`, muted: true, playsInline: true, preload: "auto", loop: clips.length === 1 });
       video.setAttribute("webkit-playsinline", ""); video.crossOrigin = "anonymous";
       document.body.append(video);
-      const next = () => { if (failures >= clips.length) return; ci = (ci + 1) % clips.length; video.src = clips[ci]; if (on) video.play().catch(() => {}); };
+      const next = () => { if (failures >= clips.length) return; ci = (ci + 1) % clips.length; video.src = texClips[ci]; if (on) video.play().catch(() => {}); };
       video.addEventListener("ended", next);
       video.addEventListener("error", () => { failures++; dbg(trigger.id + " clip failed " + (video.error && video.error.code)); if (failures >= clips.length) showArt(); else next(); });
       video.addEventListener("playing", () => {
@@ -350,7 +352,7 @@ function startScene(set) {
         const p = planeFor("crop", aspect, 1);
         plane.setAttribute("material", `shader: flat; src: #${video.id}; repeat: ${p.repeat[0]} ${p.repeat[1]}; offset: ${p.offset[0]} ${p.offset[1]}`);
       });
-      video.src = clips[0];
+      video.src = texClips[0];
     }
     const showArt = () => plane.setAttribute("material", `shader: flat; src: #${img.id}; repeat: 1 1; offset: 0 0`);
     // Off the cover (pinned): a 9:16 card on the screen plays the same clips, cropped to fill it, over the artwork, while the
