@@ -353,6 +353,22 @@ function startScene(set) {
       video.src = clips[0];
     }
     const showArt = () => plane.setAttribute("material", `shader: flat; src: #${img.id}; repeat: 1 1; offset: 0 0`);
+    // Off the cover (pinned): a 9:16 card on the screen plays the same clips, cropped to fill it, over the artwork, while the
+    // song keeps playing. It is a plain on-screen video (no WebGL texture), so it does not depend on the clip host allowing
+    // cross-origin reads. The artwork shows until a clip plays, so the card is never an empty black box.
+    const card = el("div", { class: "songcard" });
+    if (action.artwork) card.style.backgroundImage = `url(${JSON.stringify(String(action.artwork))})`;
+    let cv = null, cardFails = 0;
+    if (clips.length) {
+      cv = Object.assign(document.createElement("video"), { muted: true, playsInline: true, preload: "auto", className: "plain", loop: clips.length === 1 });
+      cv.setAttribute("webkit-playsinline", "");
+      const cnext = () => { if (cardFails >= clips.length) return; ci = (ci + 1) % clips.length; cv.src = clips[ci]; cv.play().catch(() => {}); };
+      cv.addEventListener("ended", cnext);
+      cv.addEventListener("playing", () => { cardFails = 0; cv.classList.add("on"); });
+      cv.addEventListener("error", () => { cardFails++; dbg(trigger.id + " card clip failed " + (cv.error && cv.error.code)); cv.classList.remove("on"); cnext(); });
+      card.append(cv);
+    }
+    document.body.append(card);
     return {
       audio: action.audio ? songAudio : null,
       start(exp) {
@@ -371,11 +387,22 @@ function startScene(set) {
           songAudio.play().catch(() => {}).finally(() => { if (active === exp) renderBar(exp); });
         });
       },
-      pin() { plane.setAttribute("visible", "false"); (video && !video.paused ? video : img).classList.add("pinned"); },
-      unpin() { img.classList.remove("pinned"); if (video) video.classList.remove("pinned"); plane.setAttribute("visible", "true"); },
+      pin() {
+        plane.setAttribute("visible", "false");
+        card.classList.add("pinned");
+        if (video) video.pause();
+        if (cv) { cardFails = 0; if (!cv.src || cv.src !== clips[ci]) cv.src = clips[ci]; cv.play().catch((err) => dbg("card clip play refused: " + err.message)); }
+      },
+      unpin() {
+        card.classList.remove("pinned");
+        if (cv) cv.pause();
+        plane.setAttribute("visible", "true");
+        if (video && on) video.play().catch(() => {});
+      },
       stop() {
         on = false;
         if (video) video.pause();
+        card.classList.remove("pinned"); if (cv) cv.pause();
         if (songAudio.dataset.src === action.audio) songAudio.pause();
         img.classList.remove("pinned"); if (video) video.classList.remove("pinned");
         plane.setAttribute("visible", "false");
