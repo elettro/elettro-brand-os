@@ -1,4 +1,4 @@
-import { parsePath, localizeUrls, resolveRoute, mergeSets, resolveEntry, planeFor, sortActions, galleryIndex, withUtm, targetData, chunk, savings, eventRef, nearestToCentre, rememberSong, forgetSong, swipeRemoves, listenUrl, withSongTime, APP_SONG_LINK } from "/viewer/logic.js";
+import { parsePath, localizeUrls, resolveRoute, mergeSets, resolveEntry, planeFor, sortActions, galleryIndex, withUtm, targetData, chunk, savings, eventRef, nearestToCentre, rememberSong, forgetSong, swipeSettle, SWIPE_OPEN_PX, listenUrl, withSongTime, sameOriginClip, APP_SONG_LINK } from "/viewer/logic.js";
 import { renderForm, renderCalculator, renderScratch } from "/viewer/sheet.js";
 
 const $ = (id) => document.getElementById(id);
@@ -112,30 +112,52 @@ function forgetScan(key) {
   try { localStorage.setItem(SCANNED_KEY, JSON.stringify(forgetSong(scannedList(), key))); } catch {}
   showScannedButton();
 }
-// Swipe a playlist row to the left to take it off the list. A drag never also opens the song.
-function swipeToRemove(row, key, onEmpty) {
-  let x0 = 0, y0 = 0, dx = 0, dy = 0, dragging = false, moved = false;
+// Playlist rows work like iPhone Messages: swipe left and a red trash button slides out on the right; tap it to delete.
+// A long swipe all the way across deletes at once; a swipe back right or a tap elsewhere closes it. Only one row is open.
+// A drag never also opens the song.
+let openRow = null;
+function swipeToDelete(row, key, onEmpty) {
+  const wrap = document.createElement("div"); wrap.className = "swipe-row";
+  const del = document.createElement("button"); del.className = "swipe-del"; del.type = "button"; del.setAttribute("aria-label", "Delete from playlist");
+  del.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9zm4 2v8h2v-8h-2zm4 0v8h2v-8h-2z"/></svg>';
+  row.replaceWith(wrap);
+  wrap.append(del, row);
+  let x0 = 0, y0 = 0, dx = 0, dy = 0, dragging = false, moved = false, isOpen = false;
+  const place = (x, animate) => { row.style.transition = animate ? "" : "none"; row.style.transform = x ? `translateX(${x}px)` : ""; wrap.classList.toggle("open", x < 0); };
+  const close = () => { isOpen = false; place(0, true); if (openRow && openRow.close === close) openRow = null; };
+  const remove = () => {
+    if (openRow && openRow.close === close) openRow = null;
+    wrap.style.height = wrap.offsetHeight + "px";
+    row.style.transform = "translateX(-110%)";
+    requestAnimationFrame(() => { wrap.classList.add("gone"); wrap.style.height = "0px"; });
+    setTimeout(() => { wrap.remove(); forgetScan(key); if (!scannedList().length) onEmpty(); }, 260);
+  };
+  del.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); remove(); });
   row.addEventListener("touchstart", (e) => {
+    if (openRow && openRow.close !== close) openRow.close();
     const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; dx = dy = 0; dragging = true; moved = false;
-    row.style.transition = "none";
   }, { passive: true });
   row.addEventListener("touchmove", (e) => {
     if (!dragging) return;
     const t = e.touches[0]; dx = t.clientX - x0; dy = t.clientY - y0;
     if (!moved && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) moved = true;
-    if (moved) { e.preventDefault(); row.style.transform = `translateX(${Math.min(0, dx)}px)`; row.classList.toggle("removing", dx < -40); }
+    if (moved) { e.preventDefault(); place(Math.min(0, (isOpen ? -SWIPE_OPEN_PX : 0) + dx), false); }
   }, { passive: false });
   const end = () => {
     if (!dragging) return; dragging = false;
-    row.style.transition = "";
-    if (moved && swipeRemoves(dx, dy, row.offsetWidth)) {
-      row.style.transform = "translateX(-110%)"; row.style.opacity = "0";
-      setTimeout(() => { row.remove(); forgetScan(key); if (!scannedList().length) onEmpty(); }, 220);
-    } else { row.style.transform = ""; row.classList.remove("removing"); }
+    if (!moved) return;
+    const where = swipeSettle(dx, row.offsetWidth, isOpen);
+    if (where === "delete") return remove();
+    isOpen = where === "open";
+    place(isOpen ? -SWIPE_OPEN_PX : 0, true);
+    if (isOpen) openRow = { close }; else if (openRow && openRow.close === close) openRow = null;
   };
   row.addEventListener("touchend", end);
   row.addEventListener("touchcancel", end);
-  row.addEventListener("click", (e) => { if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; } }, true);
+  // A tap on an open row closes it instead of opening the song; a drag never opens it either.
+  row.addEventListener("click", (e) => {
+    if (moved || isOpen) { e.preventDefault(); e.stopPropagation(); moved = false; if (isOpen) close(); }
+  }, true);
 }
 function showScannedButton() {
   const b = $("mine"); if (!b) return;
@@ -336,12 +358,14 @@ function startScene(set) {
     // The song's VEC clips (the videos stashbox.com/radio plays over it), one after another in a shuffled order, muted: the
     // sound is the song itself. The artwork shows until the first clip plays, and stays if none can play.
     const clips = shuffleList(Array.isArray(action.clips) ? action.clips : []);
+    // The on-cover texture reads the clip through the AR host (same origin); the on-screen card below plays the original.
+    const texClips = clips.map((u) => sameOriginClip(u, location.origin));
     let video = null, ci = 0, failures = 0, on = false;
     if (clips.length) {
       video = Object.assign(document.createElement("video"), { id: `sv-${trigger.id}`, muted: true, playsInline: true, preload: "auto", loop: clips.length === 1 });
       video.setAttribute("webkit-playsinline", ""); video.crossOrigin = "anonymous";
       document.body.append(video);
-      const next = () => { if (failures >= clips.length) return; ci = (ci + 1) % clips.length; video.src = clips[ci]; if (on) video.play().catch(() => {}); };
+      const next = () => { if (failures >= clips.length) return; ci = (ci + 1) % clips.length; video.src = texClips[ci]; if (on) video.play().catch(() => {}); };
       video.addEventListener("ended", next);
       video.addEventListener("error", () => { failures++; dbg(trigger.id + " clip failed " + (video.error && video.error.code)); if (failures >= clips.length) showArt(); else next(); });
       video.addEventListener("playing", () => {
@@ -350,7 +374,7 @@ function startScene(set) {
         const p = planeFor("crop", aspect, 1);
         plane.setAttribute("material", `shader: flat; src: #${video.id}; repeat: ${p.repeat[0]} ${p.repeat[1]}; offset: ${p.offset[0]} ${p.offset[1]}`);
       });
-      video.src = clips[0];
+      video.src = texClips[0];
     }
     const showArt = () => plane.setAttribute("material", `shader: flat; src: #${img.id}; repeat: 1 1; offset: 0 0`);
     // Off the cover (pinned): a 9:16 card on the screen plays the same clips, cropped to fill it, over the artwork, while the
@@ -653,7 +677,7 @@ function startScene(set) {
     sheet.style.removeProperty("--accent");
     sheet.replaceChildren();
     const h = el("h2"); h.textContent = "My scanned playlist"; sheet.append(h);
-    const sub = el("p", { class: "sub" }); sub.textContent = (QS_APP === "stashbox" ? "Tap a song to play it in the app." : "Tap a song to play it on Stashbox Radio.") + " Swipe a song left to remove it. Saved on this phone only."; sheet.append(sub);
+    const sub = el("p", { class: "sub" }); sub.textContent = (QS_APP === "stashbox" ? "Tap a song to play it in the app." : "Tap a song to play it on Stashbox Radio.") + " Swipe a song left to delete it. Saved on this phone only."; sheet.append(sub);
     for (const it of scannedList()) {
       const url = it.listen ? listenUrl(it.listen, QS_APP) : withUtm(it.buy || "#");
       const a = el("a", { class: "item product", href: url, ...(/^https?:/i.test(url) ? { target: "_blank", rel: "noopener" } : {}) });
@@ -663,7 +687,7 @@ function startScene(set) {
       const go = el("span", { class: "go" }); go.textContent = it.listen ? "Play" : "Buy";
       a.append(th, tx, go);
       sheet.append(a);
-      swipeToRemove(a, it.key, hideScanned);
+      swipeToDelete(a, it.key, hideScanned);
     }
     sheet.classList.add("open");
     scannedOpen = true;

@@ -261,3 +261,23 @@ viewer files are versioned by `?v=` in index.html, so they need nothing.
 Delete in reverse: DNS records, the Lambda and its Function URL, the IAM role policy and role, the CloudFront distribution
 (disable first, wait, then delete) and function and OAC, the bucket policy, the bucket (empty it first), the certificate,
 the DynamoDB table. All resources are named `elettro-ar-dev-*` or `ar.elettro.com`; nothing else is touched.
+
+## Radio clips on the cover: `/songs/*` behavior (2026-12-03)
+
+A Stashbox Radio song cover plays the song's VEC clips as a WebGL video texture. WebGL can only use a video that is
+readable cross-origin, and the Radio clip CDN (`d34ez960394y8w.cloudfront.net`) does not send CORS headers for the AR
+hosts (seen 2026-12-03: the clip played in the on-screen card but never on the cover). The Radio CDN belongs to the
+Stashbox Radio project, so we do not change it. Instead the AR distribution forwards `/songs/*` to it, and the viewer
+(`sameOriginClip` in `apps/ar-viewer/src/logic.js`) loads the on-cover clip from `https://<ar host>/songs/...`, the same
+origin as the page. The on-screen 9:16 card still plays the original address.
+
+Console steps (on the distribution that serves ar.elettro.com and ar.stashbox.com):
+
+1. Origins, Create origin: Origin domain `d34ez960394y8w.cloudfront.net`, Protocol HTTPS only, Name `radio-clips`. Create.
+2. Behaviors, Create behavior: Path pattern `/songs/*`, Origin `radio-clips`, Viewer protocol policy Redirect HTTP to HTTPS,
+   Allowed methods GET, HEAD, Cache policy `CachingOptimized`, Origin request policy **none** (so the Host header is the
+   Radio CDN's own name), no function associations. Create.
+3. Wait until the distribution shows Deployed (a few minutes). Check: `https://ar.elettro.com/songs/...` with the path of
+   any clip from a song's `clips` list should play the video.
+
+Without this behavior the cover keeps showing the artwork (the texture load fails and falls back); nothing else breaks.
