@@ -226,3 +226,15 @@ export function rememberSong(list, entry, max = 100) {
   if (!entry || typeof entry.key !== "string" || !entry.key) return prev.slice(0, max);
   return [entry, ...prev.filter((e) => e.key !== entry.key)].slice(0, max);
 }
+
+// Takes one song off the scanned playlist (swipe left on it).
+export function forgetSong(list, key) {
+  const prev = Array.isArray(list) ? list.filter((e) => e && typeof e.key === "string") : [];
+  return prev.filter((e) => e.key !== key);
+}
+
+// A finished sideways drag on a playlist row: remove it when it went left far enough and clearly sideways.
+export function swipeRemoves(dx, dy, width) {
+  const need = Math.max(70, (width || 0) * 0.35);
+  return dx <= -need && Math.abs(dx) > Math.abs(dy) * 1.5;
+}
