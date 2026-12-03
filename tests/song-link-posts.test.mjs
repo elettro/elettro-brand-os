@@ -52,12 +52,14 @@ test("planner: song link posts plan from the Radio songs (each song's own graphi
   const catalog = [
     { song_key: "apples-and-bananas-the-ras-box", song_name: "Apples and Bananas", artist: "The Ras Box", resolved_artwork_url: ART },
     { song_key: "marie-claude-stashbox", song_name: "Marie Claude", artist: "Stashbox", resolved_artwork_url: ART },
-    { song_key: "no-art-the-ras-box", song_name: "No Art", artist: "The Ras Box" }
+    { song_key: "no-art-the-ras-box", song_name: "No Art", artist: "The Ras Box" },
+    { song_key: "mana-tahiti-cora", song_name: "Mana", artist: "Tahiti Cora", resolved_artwork_url: ART }
   ];
   const songAssets = songLinkAssets(catalog, "therasbox");
   assert.deepEqual(songAssets.map((a) => a.id), ["songlink:apples-and-bananas-the-ras-box"]);
   assert.equal(songLinkAssets(catalog, "stashbox").length, 1);
-  assert.equal(songLinkAssets(catalog, "elettro").length, 2);
+  // Elettro presents Stashbox and Tahiti Cora songs, never The Ras Box (Dean 2026-12-02).
+  assert.deepEqual(songLinkAssets(catalog, "elettro").map((a) => a.id), ["songlink:marie-claude-stashbox", "songlink:mana-tahiti-cora"]);
   assert.equal(songLinkAssets(catalog, "therasbox", ["stashbox", "the ras box"]).length, 2);
   const songFacts = { "apples-and-bananas-the-ras-box": { shareUrl: SHARE, artworkUrl: ART } };
   const account = { socialAccountId: "fb", destination: "facebook", placement: "songlink", postsPerWeek: 7, timezone: "America/New_York" };

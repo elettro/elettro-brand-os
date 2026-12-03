@@ -173,7 +173,7 @@ export const SONG_LINK_SECTOR = { slug: "song-link", priority: 1, share: 1, requ
 // graphic), not from the brand's clips. Each visible song with artwork becomes a planning record; the post's card carries
 // the artwork. Which artists count per brand: Brand.settings.planner.sources.songLinkArtists, else these defaults
 // (an artist matches when its name starts with one of them; an empty list = every song, as for Elettro).
-export const SONG_LINK_ARTISTS = { stashbox: ["stashbox"], therasbox: ["the ras box"], elettro: [] };
+export const SONG_LINK_ARTISTS = { stashbox: ["stashbox"], therasbox: ["the ras box"], elettro: ["stashbox", "tahiti cora"] };
 export const SONG_LINK_ID_PREFIX = "songlink:";
 export function songLinkAssets(catalog, brandSlug, artists) {
   const wanted = (Array.isArray(artists) ? artists : SONG_LINK_ARTISTS[brandSlug] || []).map((a) => String(a).trim().toLowerCase()).filter(Boolean);
