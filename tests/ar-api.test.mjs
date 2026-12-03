@@ -340,3 +340,16 @@ test("public scan counter: records scans and taps for real markers only, reads w
   assert.equal((await call(f, "GET", "/ar/brands/stashbox", undefined, none)).status, 401);
   assert.equal((await call(f, "GET", "/ar/health", undefined, none)).status, 401);
 });
+
+test("scan counter wall: song covers carry their artwork, and a stale QR name in domains.json still lists the brand's scanner", async () => {
+  const f = fakes();
+  f.written.set("stashbox/manifest.json", { v: 1, brand: "stashbox", enabled: true, qrs: { radio: { mode: "scanner", set: "radio" }, shop: { mode: "url", url: "https://x.test" } } });
+  f.written.set("stashbox/sets/radio/manifest.json", { triggers: [
+    { id: "song-a", name: "Song A", target: { name: "a", json: { imagePath: "https://x.test/a_luminance.jpg" } }, actions: [{ type: "song", artwork: "https://x.test/a-art.jpg" }] },
+    { id: "plain", name: "Plain", target: { name: "p", json: { imagePath: "https://x.test/p_luminance.jpg" } }, actions: [{ type: "card" }] }
+  ] });
+  f.written.set("domains.json", { _scan: ["stashbox/covers"] }); // "covers" no longer exists
+  const s = await call(f, "GET", "/ar/stats", undefined, {});
+  assert.equal(s.status, 200);
+  assert.deepEqual(s.body.markers.map((m) => [m.id, m.thumb]).sort(), [["plain", "https://x.test/p_luminance.jpg"], ["song-a", "https://x.test/a-art.jpg"]]);
+});
