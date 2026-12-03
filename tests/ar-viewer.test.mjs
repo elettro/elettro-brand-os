@@ -198,7 +198,8 @@ test("inside the Stashbox app, Listen hands the song to the app's player", () =>
   assert.equal(listenUrl(listen, ""), "https://stashbox.com/radio/?song=palm-trees+live&utm_source=ar");
   assert.equal(listenUrl("https://stashbox.com/radio/", "stashbox"), "https://stashbox.com/radio/?utm_source=ar"); // no song key: unchanged
   const s = sortActions([{ type: "song", listen, buy: "https://shop.example/p" }], "stashbox");
-  assert.deepEqual(s.links.map((b) => b.url), ["stashboxradio://song/palm-trees%20live", "https://shop.example/p?utm_source=ar"]);
+  assert.deepEqual(s.links.map((b) => b.url), ["stashboxradio://song/palm-trees%20live", "stashboxradio://shop/palm-trees%20live"]);
+  assert.deepEqual(sortActions([{ type: "song", listen, buy: "https://shop.example/p" }]).links.map((b) => b.url)[1], "https://shop.example/p?utm_source=ar");
 });
 
 import { withSongTime } from "../apps/ar-viewer/src/logic.js";
