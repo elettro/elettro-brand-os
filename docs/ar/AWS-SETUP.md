@@ -251,8 +251,8 @@ The AR Lambda keeps one cover per Radio song (`radio-sync.mjs`). After the new A
 Optional env `RADIO_SONGS_URL` points at a different Radio song list (default: the same list the Publishing Engine reads).
 The viewer files for the S3 console (bucket `elettro-ar-dev-media`, folder `viewer/`) come from the **Build AR viewer**
 workflow artifact; after uploading them, CloudFront, the ar.elettro.com distribution, Invalidations, Create, path `/viewer/*`.
-**Give `viewer/index.html` the metadata `Cache-Control: no-cache`** (S3, the file, Properties, Metadata, Edit, System defined) every
-time it is uploaded in the console: `scripts/ar-deploy-viewer.sh` sets it, the console does not. Without it phones keep the old page
+**Give `viewer/index.html` the metadata `Cache-Control: no-cache`** every time it is uploaded in the console. What works in Dean's console (2026-12-03; its Actions menu has no "Edit metadata"): upload `index.html` into `viewer/`, and before clicking Upload open Properties, Metadata, Add metadata, Type System defined, Key `Cache-Control`, Value `no-cache`. `scripts/ar-deploy-viewer.sh` sets it; a plain console upload does not.
+Without it phones keep the old page
 (seen 2026-12-03: the Stashbox app still showed broken loading images after the fixed page was uploaded and invalidated). The other
 viewer files are versioned by `?v=` in index.html, so they need nothing.
 
