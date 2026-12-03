@@ -1,4 +1,4 @@
-import { parsePath, localizeUrls, resolveRoute, mergeSets, resolveEntry, planeFor, sortActions, galleryIndex, withUtm, targetData, chunk, savings, eventRef, nearestToCentre, rememberSong } from "/viewer/logic.js";
+import { parsePath, localizeUrls, resolveRoute, mergeSets, resolveEntry, planeFor, sortActions, galleryIndex, withUtm, targetData, chunk, savings, eventRef, nearestToCentre, rememberSong, listenUrl } from "/viewer/logic.js";
 import { renderForm, renderCalculator, renderScratch } from "/viewer/sheet.js";
 
 const $ = (id) => document.getElementById(id);
@@ -131,6 +131,8 @@ const QS = new URLSearchParams(location.search);
 const GROUP_SIZE = Math.max(1, Number(QS.get("group")) || 5);
 const ROTATE = QS.get("rotate") === "1"; // off by default: the engine holds every marker at once (tested with 23), grouping is only an option
 const QS_NOSTATS = QS.get("nostats") === "1";
+// ?app=stashbox: opened from the Stashbox Radio app, so Listen plays the song in the app instead of the Radio web page.
+const QS_APP = String(QS.get("app") || "").toLowerCase();
 const DWELL_MS = 1500;
 const scanGroups = (triggers) => (ROTATE ? chunk(triggers, GROUP_SIZE) : [triggers]);
 
@@ -384,7 +386,7 @@ function startScene(set) {
   }
 
   const build = (trigger) => {
-    const s = sortActions(trigger.actions), root = roots.get(trigger.id);
+    const s = sortActions(trigger.actions, QS_APP), root = roots.get(trigger.id);
     const exp = { trigger, s, mode: "ar", parts: [], video: null };
     if (s.video) { const p = videoPart(trigger, s.video, root); exp.parts.push(p); exp.video = p.video; }
     if (s.gallery) exp.parts.push(galleryPart(trigger, s.gallery, root));
@@ -526,9 +528,10 @@ function startScene(set) {
     sheet.style.removeProperty("--accent");
     sheet.replaceChildren();
     const h = el("h2"); h.textContent = "My scanned playlist"; sheet.append(h);
-    const sub = el("p", { class: "sub" }); sub.textContent = "Tap a song to play it on Stashbox Radio. Saved on this phone only."; sheet.append(sub);
+    const sub = el("p", { class: "sub" }); sub.textContent = (QS_APP === "stashbox" ? "Tap a song to play it in the app." : "Tap a song to play it on Stashbox Radio.") + " Saved on this phone only."; sheet.append(sub);
     for (const it of scannedList()) {
-      const a = el("a", { class: "item product", href: withUtm(it.listen || it.buy || "#"), target: "_blank", rel: "noopener" });
+      const url = it.listen ? listenUrl(it.listen, QS_APP) : withUtm(it.buy || "#");
+      const a = el("a", { class: "item product", href: url, ...(/^https?:/i.test(url) ? { target: "_blank", rel: "noopener" } : {}) });
       const th = el("span", { class: "thumb" }); if (it.artwork) th.style.backgroundImage = `url(${JSON.stringify(String(it.artwork))})`;
       const tx = el("span", { class: "txt" }); const nm = el("b"); nm.textContent = it.title || "Song"; tx.append(nm);
       if (it.artist) { const ar = el("small"); ar.textContent = it.artist; tx.append(ar); }
