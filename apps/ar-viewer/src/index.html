@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="robots" content="noindex">
+<!-- 8th Wall's loading screens use ./external/... images; on /<brand>/<qr> pages those would point under the brand path and break. -->
+<base href="/">
 <title>Elettro AR</title>
 <link rel="stylesheet" href="/viewer/viewer.css">
 <script src="/viewer/8frame-1.5.0.min.js"></script>
