@@ -54,7 +54,7 @@ export function publicUrl(base: string, key: string | undefined): string | null 
   return key ? `${base.replace(/\/+$/, "")}/${key}` : null;
 }
 
-const actionLabel = (a: ArAction): string => (a.type === "video" ? "Video" : a.label?.trim() || a.name);
+const actionLabel = (a: ArAction): string => (a.type === "video" ? "Video" : a.type === "song" ? "Radio song" : a.label?.trim() || a.name);
 
 // One card per registered cover: what scanning it does, in the order the rules list the actions.
 export function experienceCards(doc: ArDoc, publicBase: string): ExperienceCard[] {
@@ -158,4 +158,20 @@ export function ruleFields(body: unknown): Record<string, unknown> {
 export function coverScanLinks(doc: ArDoc, brand: string, coverId: string, base: string): string[] {
   const setIds = (doc.sets || []).filter((s) => (s.triggerIds || []).includes(coverId)).map((s) => s.id);
   return (doc.qrs || []).filter((q) => q.mode === "scanner" && q.setId && setIds.includes(q.setId)).map((q) => qrAddress(base, brand, q));
+}
+
+// Brands whose AR covers follow the Stashbox Radio song list (services/ar-lambda/radio-sync.mjs).
+export const RADIO_AR_BRANDS: readonly string[] = ["stashbox"];
+
+// One line for the Sync now result, in plain words.
+export function radioSyncSummary(r: { songs: number; covers: number; added: number; rebuilt: number; updated: number; removed: number; remaining: number; failed?: unknown[] }): string {
+  const parts: string[] = [];
+  if (r.added) parts.push(`${r.added} new`);
+  if (r.rebuilt) parts.push(`${r.rebuilt} new artwork`);
+  if (r.updated) parts.push(`${r.updated} details updated`);
+  if (r.removed) parts.push(`${r.removed} removed`);
+  const changes = parts.length ? parts.join(", ") : "nothing changed";
+  const left = r.remaining ? ` ${r.remaining} songs are still to add; press Sync now again or wait for the next run.` : "";
+  const failed = r.failed?.length ? ` ${r.failed.length} could not be added (see the AR log).` : "";
+  return `${r.covers} of ${r.songs} Radio songs can be scanned: ${changes}.${left}${failed}`;
 }

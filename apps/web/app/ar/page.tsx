@@ -4,8 +4,9 @@ import { session } from "@/lib/cognito-auth";
 import { visibleBrands } from "@/lib/brand-access";
 import { brandConfigs } from "@/lib/brand-config";
 import { arBrand, ArNotConfigured, AR_PUBLIC_BASE } from "@/lib/ar-api";
-import { QR_MODE_LABEL, canToggleAr, experienceCards, mainQr, pickBrand, type ArDoc } from "@/lib/ar-access";
+import { QR_MODE_LABEL, RADIO_AR_BRANDS, canToggleAr, experienceCards, mainQr, pickBrand, type ArDoc } from "@/lib/ar-access";
 import { ArToggle } from "./ar-toggle";
+import { RadioSync } from "./radio-sync";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +52,7 @@ export default async function ArExperiencesPage({ searchParams }: { searchParams
     </section>}
 
     {enabled && <>
+      {owner && RADIO_AR_BRANDS.includes(brand.id) && <RadioSync brand={brand.id} scannerUrl={`${address}/radio`} />}
       {cards.length === 0 && <section className="card ar-note"><b>No covers registered yet</b><p className="ar-muted">Covers and their videos are added through chat, or with New experience once that page is built.</p></section>}
       <div className="ar-grid">
         {cards.map((c) => <article className="card ar-card" key={c.id}>

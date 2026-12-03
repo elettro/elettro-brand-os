@@ -231,6 +231,27 @@ unset KEY
 The last command proves the whole chain: Lambda wrote the manifest to S3, CloudFront serves it at `ar.elettro.com`.
 (Opening `https://ar.elettro.com/stashbox` in a browser shows an error until PR2 uploads the viewer; that is expected.)
 
+## 9. Stashbox Radio song sync (2026-12-03, console steps, not yet done)
+
+The AR Lambda keeps one cover per Radio song (`radio-sync.mjs`). After the new AR Lambda zip is uploaded:
+
+1. **Timeout.** Lambda console, `elettro-ar-dev-api`, Configuration, General configuration, Edit: Timeout **5 min 0 sec**, Save.
+   A first sync builds about 90 markers (download + compile each); the run stops starting new ones 15 s before the timeout
+   and the next run finishes the rest. Memory stays at 1024 MB.
+2. **Schedule (every 6 hours, Dean 2026-12-03).** EventBridge console, Scheduler, Schedules, Create schedule:
+   name `elettro-ar-dev-radio-sync`; Recurring schedule, Rate-based, **6 hours**; Flexible time window Off; Next.
+   Target: AWS Lambda Invoke, function `elettro-ar-dev-api`, Payload `{"action":"radio-sync","brand":"stashbox"}`; Next.
+   Permissions: "Create new role for this schedule"; Next, Create schedule. (Scheduler invokes through that role, so the
+   Lambda needs no extra permission.)
+3. **First run without waiting.** Lambda console, Test tab, event JSON `{"action":"radio-sync","brand":"stashbox"}`, Test.
+   The result lists `added`, `remaining` and `failed`; run it again until `remaining` is 0.
+4. **Check.** `https://ar.elettro.com/stashbox/sets/radio/manifest.json` lists the songs; `https://ar.elettro.com/stashbox/radio`
+   opens the scanner on a phone.
+
+Optional env `RADIO_SONGS_URL` points at a different Radio song list (default: the same list the Publishing Engine reads).
+The viewer files for the S3 console (bucket `elettro-ar-dev-media`, folder `viewer/`) come from the **Build AR viewer**
+workflow artifact; after uploading them, CloudFront, the ar.elettro.com distribution, Invalidations, Create, path `/viewer/*`.
+
 ## Undo (if you need to start over)
 
 Delete in reverse: DNS records, the Lambda and its Function URL, the IAM role policy and role, the CloudFront distribution

@@ -249,7 +249,7 @@ test("validation helpers", () => {
   assert.deepEqual(v.placement(undefined), { x: 0, y: 0, s: 1 });
   assert.throws(() => v.placement({ s: 9 }), /between/);
   assert.throws(() => v.action({ type: "model3d", name: "x" }), /action type/);
-  assert.throws(() => v.set({ name: "big", slug: "big", triggerIds: Array.from({ length: 51 }, (_, i) => String(i)) }), /at most 50/);
+  assert.throws(() => v.set({ name: "big", slug: "big", triggerIds: Array.from({ length: 151 }, (_, i) => String(i)) }), /at most 150/);
 });
 
 test("manifest builders: stub, brand index and missing pieces", () => {

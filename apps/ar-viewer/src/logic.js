@@ -145,15 +145,50 @@ export function targetData(triggers) {
   return triggers.map((t) => ({ ...t.target.json, name: t.target.name }));
 }
 
+/** A Stashbox Radio song's buttons: Listen (the song on Radio) and Buy (its shop link), both tagged utm_source=ar. */
+export function songButtons(song) {
+  if (!song) return [];
+  const out = [];
+  if (song.listen) out.push({ label: "Listen", url: withUtm(song.listen) });
+  if (song.buy) out.push({ label: "Buy", url: withUtm(song.buy) });
+  return out;
+}
+
 /** Splits a trigger's actions by what the viewer does with them. Only the first of each AR kind is used. */
 export function sortActions(actions) {
   const list = actions || [];
   const first = (type) => list.find((a) => a.type === type) || null;
-  return { video: first("video"), gallery: first("gallery"), model: first("model"), card: first("card"), form: first("form"), calculator: first("calculator"), scratch: first("scratch"), links: linkButtons(list) };
+  const song = first("song");
+  return { video: first("video"), gallery: first("gallery"), model: first("model"), card: first("card"), form: first("form"), calculator: first("calculator"), scratch: first("scratch"), song, links: [...songButtons(song), ...linkButtons(list)] };
 }
 
 /** Which gallery picture is showing after `elapsedSeconds`. */
 export function galleryIndex(count, seconds, elapsedSeconds) {
   if (count <= 1 || !(seconds > 0)) return 0;
   return Math.floor(Math.max(0, elapsedSeconds) / seconds) % count;
+}
+
+/**
+ * Covers printed in a grid: several can be in view at once, and the one the viewer is aiming at is the one nearest the
+ * middle of the screen. `points` are [{ name, x, y }] in screen units (-1..1, 0 is the centre; z > 1 means behind the camera).
+ * Returns the name of the nearest one, or "" when none is usable.
+ */
+export function nearestToCentre(points) {
+  let best = "", bestD = Infinity;
+  for (const p of points || []) {
+    if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y) || (Number.isFinite(p.z) && p.z > 1)) continue;
+    const d = p.x * p.x + p.y * p.y;
+    if (d < bestD) { bestD = d; best = p.name; }
+  }
+  return best;
+}
+
+/**
+ * The "Scanned songs" list kept on the phone: newest first, each song once, at most `max`. `entry` is
+ * { key, title, artist, artwork, listen, buy, at }; a malformed entry leaves the list as it was.
+ */
+export function rememberSong(list, entry, max = 100) {
+  const prev = Array.isArray(list) ? list.filter((e) => e && typeof e.key === "string") : [];
+  if (!entry || typeof entry.key !== "string" || !entry.key) return prev.slice(0, max);
+  return [entry, ...prev.filter((e) => e.key !== entry.key)].slice(0, max);
 }

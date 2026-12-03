@@ -15,14 +15,14 @@ function apiBase(): string {
   return base.replace(/\/+$/, "");
 }
 
-export async function arCall<T>(path: string, init: { method?: string; body?: unknown; actor?: string } = {}): Promise<T> {
+export async function arCall<T>(path: string, init: { method?: string; body?: unknown; actor?: string; timeoutMs?: number } = {}): Promise<T> {
   const headers = await connectKeyHeaders(init.actor ? { "x-elettro-actor": init.actor } : {});
   const response = await fetch(apiBase() + path, {
     method: init.method || "GET",
     headers,
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     cache: "no-store",
-    signal: AbortSignal.timeout(8000)
+    signal: AbortSignal.timeout(init.timeoutMs ?? 8000)
   });
   const data = (await response.json().catch(() => ({}))) as T & { ok?: boolean; error?: string; problems?: string[] };
   if (!response.ok || data.ok === false) {
@@ -35,3 +35,13 @@ export const arBrand = (brand: string) => arCall<ArDoc & { ok: true; brand: stri
 
 export const arSetEnabled = (brand: string, enabled: boolean, actor: string) =>
   arCall(`/ar/brands/${encodeURIComponent(brand)}/entitlement`, { method: "PUT", body: { arEnabled: enabled }, actor });
+
+export type ArRadioSyncResult = {
+  ok: true; songs: number; covers: number; added: number; rebuilt: number; updated: number; removed: number; remaining: number;
+  failed: { songKey: string; title: string; error: string }[]; published: string[]; problems: string[]; seconds: number;
+};
+
+// Stashbox Radio song list -> AR markers now (the AR Lambda also runs it every 6 hours). The AR API stops starting new
+// markers after about 20 s and says how many are left, so this waits a little longer than that.
+export const arRadioSync = (brand: string, actor: string) =>
+  arCall<ArRadioSyncResult>(`/ar/brands/${encodeURIComponent(brand)}/radio/sync`, { method: "POST", body: { budgetMs: 20000 }, actor, timeoutMs: 28000 });

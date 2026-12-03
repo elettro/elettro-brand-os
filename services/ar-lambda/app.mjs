@@ -10,6 +10,7 @@ import * as v from "./validate.mjs";
 import { HttpError, newId } from "./validate.mjs";
 import { brandManifestKey, setManifestKey, buildBrandManifest, buildSetManifest, stubManifest } from "./manifest.mjs";
 import { createStats } from "./stats.mjs";
+import { createRadioSync } from "./radio-sync.mjs";
 
 const COLLECTIONS = {
   triggers: { prefix: "TRIGGER#", validate: v.trigger },
@@ -31,7 +32,7 @@ const defaultCompile = async (input) => (await import("./compile.mjs")).compileT
 
 const slugOf = (text) => String(text).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "cover";
 
-export function createApp({ store, files, cdn, config, compile = defaultCompile }) {
+export function createApp({ store, files, cdn, config, compile = defaultCompile, fetchImpl }) {
   const stats = createStats({ store, files, now: () => (config.now ? config.now() : new Date()) });
   const baseUrl = config.publicBaseUrl.replace(/\/$/, "");
   const now = () => (config.now ? config.now() : new Date());
@@ -62,6 +63,7 @@ export function createApp({ store, files, cdn, config, compile = defaultCompile 
   function checkKeys(brand, body) {
     ownBrandKey(brand, body.imageKey);
     ownBrandKey(brand, body.videoKey);
+    ownBrandKey(brand, body.artworkKey);
     ownBrandKey(brand, body.target?.luminanceKey);
     for (const k of Array.isArray(body.imageKeys) ? body.imageKeys : []) ownBrandKey(brand, k);
     for (const it of Array.isArray(body.items) ? body.items : []) ownBrandKey(brand, it?.imageKey);
@@ -232,6 +234,7 @@ export function createApp({ store, files, cdn, config, compile = defaultCompile 
     for (const a of d.actions.filter((a) => usedVideos.has(a.id))) {
       for (const k of a.type === "gallery" ? a.imageKeys : []) await picture(k, `gallery "${a.name}" picture`);
       for (const it of a.type === "card" ? a.items : []) await picture(it.imageKey, `card "${a.name}" picture`);
+      if (a.type === "song") await picture(a.artworkKey, `song "${a.name}" artwork`);
     }
     if (problems.length) throw Object.assign(new HttpError(422, "set is not ready to publish"), { problems });
     const key = setManifestKey(brand, set.slug);
@@ -242,6 +245,11 @@ export function createApp({ store, files, cdn, config, compile = defaultCompile 
     await cdn.invalidate([`/${key}`]);
     return { ok: true, manifestUrl: `${baseUrl}/${key}`, triggers: manifest.triggers.length };
   }
+
+  const radio = createRadioSync({
+    store, files, compile, load, publishSet, republishIndex, now,
+    ...(fetchImpl ? { fetchImpl } : {}), ...(config.radioSongsUrl ? { catalogUrl: config.radioSongsUrl } : {}), ...(config.clock ? { clock: config.clock } : {})
+  });
 
   async function handle(event) {
     try {
@@ -288,6 +296,11 @@ export function createApp({ store, files, cdn, config, compile = defaultCompile 
 
       if (rest[0] === "sets" && rest[2] === "publish" && method === "POST") return json(200, await publishSet(brand, rest[1]));
 
+      // Stashbox Radio -> markers now (the schedule runs the same thing every 6 hours). Short budget: the OS waits for the answer.
+      if (rest[0] === "radio" && rest[1] === "sync" && rest.length === 2 && method === "POST") {
+        const budgetMs = Math.max(1000, Math.min(Number(body.budgetMs) || 15000, 20000));
+        return json(200, { ok: true, ...(await radio.sync(brand, { budgetMs })) });
+      }
       if (rest[0] === "triggers" && rest[1] === "compile" && rest.length === 2 && method === "POST") return json(201, { ok: true, ...(await compileTrigger(brand, body, event)) });
 
       if (COLLECTIONS[rest[0]]) {
@@ -304,5 +317,10 @@ export function createApp({ store, files, cdn, config, compile = defaultCompile 
     }
   }
 
-  return { handle, stubManifest };
+  /** Scheduled run (EventBridge input {"action":"radio-sync","brand":"stashbox"}). */
+  async function radioSync(brand, opts) {
+    return radio.sync(v.slug(brand || "stashbox", "brand"), opts);
+  }
+
+  return { handle, radioSync, stubManifest };
 }

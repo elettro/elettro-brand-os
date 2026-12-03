@@ -13,14 +13,14 @@ export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/;
 // Top-level paths the viewer and CloudFront use on ar.elettro.com, so a brand can't be called these.
 export const RESERVED_SLUGS = new Set(["viewer", "external", "api", "assets", "admin", "static", "e", "favicon", "robots", "ar", "www"]);
 export const LIMITS = {
-  triggersPerSet: 50,
+  triggersPerSet: 150, // the Stashbox Radio scanner holds every song (90 on 2026-12-03); raised from 50
   urlBytes: 2048,
   nameChars: 120,
   videoBytes: 200 * 1024 * 1024,
   imageBytes: 15 * 1024 * 1024,
   targetBytes: 5 * 1024 * 1024
 };
-export const ACTION_TYPES = ["video", "link", "card", "gallery", "model", "form", "calculator", "scratch"]; // radio / audio / uploaded 3D models arrive in later PRs
+export const ACTION_TYPES = ["video", "link", "card", "gallery", "model", "form", "calculator", "scratch", "song"]; // uploaded 3D models arrive in a later PR
 export const MODEL_BUILTINS = ["vinyl", "solarpanel"];
 export const FIT_MODES = ["crop", "fill", "float"];
 export const QR_MODES = ["scanner", "experience", "url"];
@@ -214,6 +214,15 @@ export function action(input, existing = {}) {
     a.imageKeys = i.imageKeys.map((k, n) => ownedKey(k, `imageKeys[${n}]`));
     a.seconds = num(i.seconds, 3, 1.5, 10, "seconds");
     a.scale = num(i.scale, 1, 0.2, 3, "scale");
+  } else if (type === "song") {
+    // One Stashbox Radio song (made by radio-sync.mjs): its artwork on the cover, its audio muted until Sound on, Listen and Buy buttons.
+    a.songKey = text(i.songKey, "songKey", { max: 160 });
+    a.title = text(i.title, "title", { max: 120 });
+    a.artist = i.artist ? text(i.artist, "artist", { max: 120, required: false }) : "";
+    a.artworkKey = ownedKey(i.artworkKey, "artworkKey");
+    a.audioUrl = i.audioUrl ? httpsUrl(i.audioUrl, "audioUrl") : undefined;
+    a.listenUrl = httpsUrl(i.listenUrl, "listenUrl");
+    a.buyUrl = i.buyUrl ? httpsUrl(i.buyUrl, "buyUrl") : undefined;
   } else if (type === "model") {
     if (!MODEL_BUILTINS.includes(i.builtin)) throw bad(`model must be one of the built-in shapes: ${MODEL_BUILTINS.join(", ")}`);
     a.builtin = i.builtin;

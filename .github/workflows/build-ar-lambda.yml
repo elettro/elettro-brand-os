@@ -26,13 +26,13 @@ jobs:
 
       - name: Check syntax
         run: |
-          for f in index.mjs app.mjs api-gate.mjs validate.mjs manifest.mjs adapters.mjs stats.mjs compile.mjs; do node --check "$f"; done
+          for f in index.mjs app.mjs api-gate.mjs validate.mjs manifest.mjs adapters.mjs stats.mjs compile.mjs radio-sync.mjs; do node --check "$f"; done
 
       - name: Package Lambda
         # sharp (the cover compiler) ships a native library, so install the Linux x64 build the Lambda runtime uses.
         run: |
           rm -rf pkg && mkdir pkg
-          cp index.mjs app.mjs api-gate.mjs validate.mjs manifest.mjs adapters.mjs stats.mjs compile.mjs pkg/
+          cp index.mjs app.mjs api-gate.mjs validate.mjs manifest.mjs adapters.mjs stats.mjs compile.mjs radio-sync.mjs pkg/
           SHARP=$(node -p "require('./package.json').dependencies.sharp")
           printf '{"name":"elettro-ar-dev-api","private":true,"type":"module","dependencies":{"sharp":"%s"}}' "$SHARP" > pkg/package.json
           (cd pkg && npm install --omit=dev --os=linux --cpu=x64 --libc=glibc --no-audit --no-fund)
