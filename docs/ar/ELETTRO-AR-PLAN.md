@@ -201,6 +201,8 @@ Phase 3: Bedrock "AI recognizes" fallback, AI agent experience, location trigger
 
 Both are **read-only links from AR**; AR never writes to Radio or to a shop.
 
+**Built 2026-12-03 (Dean): Radio song covers sync automatically** (`services/ar-lambda/radio-sync.mjs`, see CLAUDE.md §2): every visible Radio song becomes a scannable cover with a `song` action (artwork, muted audio, Listen, Buy), in the sets `radio` and `radio-new`, refreshed every 6 hours and by Sync now on `/ar`. This replaces the "Import from Radio" button below. Still open: Listen in the Stashbox app's native player, MP4 videos per song (only 5 Radio songs have a video link, all YouTube, which can't play on a cover), and a phone test with all ~90 covers loaded at once (fallback: a server lookup that loads only the cover in view).
+
 **Stashbox Radio (stashbox.com/radio).** Radio is a separate project (`stashbox-radio-*` AWS resources). Its public catalog
 (`GET <radio api>/prod-v2/radio/songs`) already lists 89 songs, each with `song_key`, `resolved_artwork_url`, `shop_url`
 and a deep link `https://stashbox.com/radio/?song=<song_key>`.

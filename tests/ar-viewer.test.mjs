@@ -157,3 +157,35 @@ test("localizeUrls points known AR hosts at the visitor's own address and leaves
   assert.deepEqual([out.n, out.ok, out.none], [3, true, null]);
   assert.equal(set.qrs.covers.manifest.startsWith("https://ar.elettro.com"), true, "input is not mutated");
 });
+
+import { songButtons, nearestToCentre, rememberSong } from "../apps/ar-viewer/src/logic.js";
+test("a Radio song gives Listen and Buy buttons before any hand-added link", () => {
+  const song = { type: "song", listen: "https://stashbox.com/radio/?song=a", buy: "https://stashbox.ai/search?q=a" };
+  assert.deepEqual(songButtons(song).map((b) => b.label), ["Listen", "Buy"]);
+  assert.equal(songButtons(song)[0].url, "https://stashbox.com/radio/?song=a&utm_source=ar");
+  assert.deepEqual(songButtons({ listen: "https://stashbox.com/radio/?song=a" }).map((b) => b.label), ["Listen"]);
+  const s = sortActions([{ type: "link", label: "Tickets", url: "https://t.test" }, song]);
+  assert.equal(s.song, song);
+  assert.deepEqual(s.links.map((b) => b.label), ["Listen", "Buy", "Tickets"]);
+});
+
+test("in a grid, the cover nearest the middle of the screen wins", () => {
+  assert.equal(nearestToCentre([{ name: "left", x: -0.6, y: 0 }, { name: "mid", x: 0.1, y: -0.1 }, { name: "top", x: 0, y: 0.7 }]), "mid");
+  assert.equal(nearestToCentre([{ name: "behind", x: 0, y: 0, z: 1.2 }, { name: "far", x: 0.9, y: 0.9, z: 0.5 }]), "far");
+  assert.equal(nearestToCentre([null, { name: "nan", x: NaN, y: 0 }]), "");
+  assert.equal(nearestToCentre([]), "");
+});
+
+test("the Scanned songs list keeps the newest scan first, each song once, capped", () => {
+  let list = [];
+  list = rememberSong(list, { key: "a", title: "A" });
+  list = rememberSong(list, { key: "b", title: "B" });
+  list = rememberSong(list, { key: "a", title: "A again" });
+  assert.deepEqual(list.map((e) => e.title), ["A again", "B"]);
+  assert.equal(rememberSong(list, { title: "no key" }).length, 2);
+  assert.deepEqual(rememberSong("junk", { key: "x" }).map((e) => e.key), ["x"]);
+  let big = [];
+  for (let i = 0; i < 120; i++) big = rememberSong(big, { key: "k" + i }, 100);
+  assert.equal(big.length, 100);
+  assert.equal(big[0].key, "k119");
+});

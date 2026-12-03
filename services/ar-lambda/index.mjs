@@ -6,6 +6,9 @@
  *   AR_DISTRIBUTION_ID          CloudFront distribution for ar.elettro.com (optional until it exists)
  *   AR_PUBLIC_BASE_URL          https://ar.elettro.com
  *   CONNECTIONS_API_SHARED_SECRET the shared connect key (same value as the dev-api)
+ *   RADIO_SONGS_URL             Stashbox Radio's public song list (optional; default in radio-sync.mjs)
+ *
+ * A scheduled event {"action":"radio-sync","brand":"stashbox"} (EventBridge, every 6 hours) syncs the Radio song markers.
  */
 import { createApp } from "./app.mjs";
 import { createCdn, createDynamoStore, createFiles } from "./adapters.mjs";
@@ -19,16 +22,23 @@ async function build() {
     store: await createDynamoStore({ table: AR_TABLE }),
     files: await createFiles({ bucket: AR_BUCKET }),
     cdn: await createCdn({ distributionId: AR_DISTRIBUTION_ID }),
-    config: { publicBaseUrl: AR_PUBLIC_BASE_URL || "https://ar.elettro.com" }
+    config: { publicBaseUrl: AR_PUBLIC_BASE_URL || "https://ar.elettro.com", radioSongsUrl: process.env.RADIO_SONGS_URL || undefined }
   });
 }
 
-export const handler = async (event) => {
+export const handler = async (event, context) => {
   try {
     app ||= await build();
   } catch (e) {
     console.error("ar-api startup error", e);
     return { statusCode: 500, headers: { "content-type": "application/json" }, body: JSON.stringify({ ok: false, error: "AR API is not configured" }) };
+  }
+  if (event && event.action === "radio-sync") {
+    // Leave 15 s for publishing after the last marker is built.
+    const left = typeof context?.getRemainingTimeInMillis === "function" ? context.getRemainingTimeInMillis() : 60000;
+    const result = await app.radioSync(event.brand, { budgetMs: Math.max(5000, left - 15000) });
+    console.log("radio-sync", JSON.stringify(result));
+    return result;
   }
   return app.handle(event);
 };

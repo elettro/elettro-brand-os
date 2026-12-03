@@ -1,0 +1,40 @@
+name: Build AR viewer
+
+# Builds the phone viewer (apps/ar-viewer) into the files that go in the AR bucket's viewer/ folder, as a workflow
+# artifact, so it can be uploaded in the S3 console without the AWS CLI. It does not deploy anything.
+# (scripts/ar-deploy-viewer.sh does the same build and uploads it with the CLI.)
+
+on:
+  push:
+    branches:
+      - develop
+    paths:
+      - "apps/ar-viewer/**"
+      - ".github/workflows/build-ar-viewer.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Build viewer
+        working-directory: apps/ar-viewer
+        run: |
+          npm install --no-audit --no-fund --no-package-lock
+          node build.mjs
+          ls -la dist/viewer
+
+      - name: Upload viewer files
+        uses: actions/upload-artifact@v4
+        with:
+          name: elettro-ar-viewer
+          path: apps/ar-viewer/dist/viewer
+          if-no-files-found: error

@@ -1,4 +1,4 @@
-import { parsePath, localizeUrls, resolveRoute, mergeSets, resolveEntry, planeFor, sortActions, galleryIndex, withUtm, targetData, chunk, savings, eventRef } from "/viewer/logic.js";
+import { parsePath, localizeUrls, resolveRoute, mergeSets, resolveEntry, planeFor, sortActions, galleryIndex, withUtm, targetData, chunk, savings, eventRef, nearestToCentre, rememberSong } from "/viewer/logic.js";
 import { renderForm, renderCalculator, renderScratch } from "/viewer/sheet.js";
 
 const $ = (id) => document.getElementById(id);
@@ -89,6 +89,25 @@ function showPlainVideo(brand, action) {
   const v = document.createElement("video");
   Object.assign(v, { src: action.url, controls: true, playsInline: true, className: "plain" });
   $("splash").append(v);
+}
+
+// "Scanned songs": every Stashbox Radio song this phone has scanned, kept only on this phone (localStorage; nothing is sent).
+const SCANNED_KEY = "elettro-ar-scanned";
+function scannedList() {
+  try { const v = JSON.parse(localStorage.getItem(SCANNED_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+function rememberScan(song, brand) {
+  if (!song) return;
+  const key = (brand ? brand + "/" : "") + (song.listen || song.id);
+  const list = rememberSong(scannedList(), { key, title: song.title || song.name, artist: song.artist || "", artwork: song.artwork, listen: song.listen, buy: song.buy, at: Date.now() });
+  try { localStorage.setItem(SCANNED_KEY, JSON.stringify(list)); } catch {}
+  showScannedButton();
+}
+function showScannedButton() {
+  const b = $("mine"); if (!b) return;
+  const n = scannedList().length;
+  b.hidden = !n;
+  b.textContent = "Playlist · " + n;
 }
 
 // Scan counter: one small message when a marker is found or a button on it is tapped. Counts only, nothing about the person.
@@ -245,6 +264,29 @@ function startScene(set) {
     };
   }
 
+  // A Stashbox Radio song: its artwork sits on the cover and the song plays muted until Sound on (the same button as a video).
+  // When the cover leaves the frame the artwork carries on as a card on the screen, like a gallery picture.
+  function songPart(trigger, action, root) {
+    const img = Object.assign(new Image(), { id: `s-${trigger.id}`, src: action.artwork, crossOrigin: "anonymous", className: "gal" });
+    document.body.append(img);
+    const audio = Object.assign(document.createElement("audio"), { src: action.audio || "", loop: true, muted: true, preload: "none" });
+    audio.setAttribute("playsinline", "");
+    document.body.append(audio);
+    const plane = el("a-entity", { visible: "false", geometry: "primitive: plane; width: 1; height: 1", material: `shader: flat; src: #${img.id}` });
+    plane.object3D.position.z = 0.01;
+    root.append(plane);
+    return {
+      audio: action.audio ? audio : null,
+      start(exp) {
+        if (exp.mode === "ar") plane.setAttribute("visible", "true");
+        if (action.audio) audio.play().catch((err) => dbg("song play refused: " + err.message)); // muted, so most phones allow it; Sound on retries on a tap
+      },
+      pin() { plane.setAttribute("visible", "false"); img.classList.add("pinned"); },
+      unpin() { img.classList.remove("pinned"); plane.setAttribute("visible", "true"); },
+      stop() { audio.pause(); img.classList.remove("pinned"); plane.setAttribute("visible", "false"); }
+    };
+  }
+
   // A record built from shapes, floating just above the cover and turning slowly. (Uploaded 3D models come later.)
   // Built-in 3D shapes (no model files yet). Both can be turned, resized and moved by touch, on the cover and after it is pinned.
   const solarPanelParts = (part) => {
@@ -347,6 +389,8 @@ function startScene(set) {
     if (s.video) { const p = videoPart(trigger, s.video, root); exp.parts.push(p); exp.video = p.video; }
     if (s.gallery) exp.parts.push(galleryPart(trigger, s.gallery, root));
     if (s.model) exp.parts.push(modelPart(trigger, s.model, root));
+    // A song cover shows its artwork and plays its audio, unless a video was added to it by hand (then the song only gives its buttons).
+    if (s.song && !s.video && !s.gallery) { const p = songPart(trigger, s.song, root); exp.parts.push(p); exp.video = p.audio; }
     return exp;
   };
 
@@ -407,6 +451,7 @@ function startScene(set) {
     if (!keepUi) { $("bar").hidden = true; $("close").hidden = true; $("sheet").classList.remove("open"); }
   };
   $("close").onclick = () => {
+    if (scannedOpen) return hideScanned();
     if (!active) return;
     clearTimeout(pinTimer);
     dismissed = active.trigger.target.name;
@@ -425,11 +470,37 @@ function startScene(set) {
     }, DWELL_MS);
   }
 
+  // Covers in a grid: only one plays at a time, the one nearest the middle of the screen. A cover that comes into view
+  // while another is playing takes over only once it is the nearest to the middle twice in a row (no flicker between neighbours).
+  const SWITCH_CHECK_MS = 300;
+  let challenger = "", challengerHits = 0;
+  const screenPoint = (name) => {
+    const t = byName.get(name), root = t && roots.get(t.id), cam = scene.camera;
+    if (!root || !cam || !window.AFRAME) return null;
+    const p = root.object3D.getWorldPosition(new AFRAME.THREE.Vector3()).project(cam);
+    return { name, x: p.x, y: p.y, z: p.z };
+  };
+  setInterval(() => {
+    if (!active || inView.size < 2) { challenger = ""; challengerHits = 0; return; }
+    const best = nearestToCentre([...inView].filter((n) => n !== dismissed).map(screenPoint));
+    if (!best || best === active.trigger.target.name) { challenger = ""; challengerHits = 0; return; }
+    challengerHits = best === challenger ? challengerHits + 1 : 1;
+    challenger = best;
+    if (challengerHits >= 2) { challenger = ""; challengerHits = 0; activate(byName.get(best)); }
+  }, SWITCH_CHECK_MS);
+
   scene.addEventListener("xrimagefound", (e) => {
     inView.add(e.detail.name);
     const trigger = byName.get(e.detail.name);
     if (!trigger || dismissed === trigger.target.name) return;
+    // Another cover is playing and still in view: the centre check above decides whether this one takes over.
+    if (active && active.trigger !== trigger && inView.has(active.trigger.target.name)) return;
+    activate(trigger);
+  });
+
+  function activate(trigger) {
     track(trigger, "scan");
+    hideScanned();
     clearTimeout(pinTimer);
     if (active && active.trigger !== trigger) stop(active, { keepUi: true });
     let exp = experiences.get(trigger.id);
@@ -441,7 +512,34 @@ function startScene(set) {
     renderBar(exp);
     renderSheet(exp);
     for (const p of exp.parts) p.start(exp);
-  });
+    if (exp.s.song) rememberScan(exp.s.song, trigger.brand || routeBrand);
+  }
+
+  // The Scanned button opens the list in the sheet; each song keeps its Listen (and Buy) link.
+  let scannedOpen = false;
+  const hideScanned = () => { if (scannedOpen) { scannedOpen = false; $("sheet").classList.remove("open"); $("close").hidden = !active; } };
+  showScannedButton();
+  $("mine").onclick = () => {
+    if (scannedOpen) return hideScanned();
+    if (active) { clearTimeout(pinTimer); stop(active); active = null; }
+    const sheet = $("sheet");
+    sheet.style.removeProperty("--accent");
+    sheet.replaceChildren();
+    const h = el("h2"); h.textContent = "My scanned playlist"; sheet.append(h);
+    const sub = el("p", { class: "sub" }); sub.textContent = "Tap a song to play it on Stashbox Radio. Saved on this phone only."; sheet.append(sub);
+    for (const it of scannedList()) {
+      const a = el("a", { class: "item product", href: withUtm(it.listen || it.buy || "#"), target: "_blank", rel: "noopener" });
+      const th = el("span", { class: "thumb" }); if (it.artwork) th.style.backgroundImage = `url(${JSON.stringify(String(it.artwork))})`;
+      const tx = el("span", { class: "txt" }); const nm = el("b"); nm.textContent = it.title || "Song"; tx.append(nm);
+      if (it.artist) { const ar = el("small"); ar.textContent = it.artist; tx.append(ar); }
+      const go = el("span", { class: "go" }); go.textContent = it.listen ? "Play" : "Buy";
+      a.append(th, tx, go);
+      sheet.append(a);
+    }
+    sheet.classList.add("open");
+    scannedOpen = true;
+    $("close").hidden = false;
+  };
 
   document.addEventListener("click", (e) => {
     const link = e.target && e.target.closest && e.target.closest("#bar a, #sheet a");

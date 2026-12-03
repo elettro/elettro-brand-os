@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build": "zip -r elettro-ar-dev-api.zip index.mjs app.mjs api-gate.mjs validate.mjs manifest.mjs adapters.mjs stats.mjs compile.mjs package.json"
+    "build": "zip -r elettro-ar-dev-api.zip index.mjs app.mjs api-gate.mjs validate.mjs manifest.mjs adapters.mjs stats.mjs compile.mjs radio-sync.mjs package.json"
   },
   "dependencies": {
     "@aws-sdk/client-cloudfront": "^3.910.0",
