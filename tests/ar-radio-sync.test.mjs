@@ -19,9 +19,11 @@ const song = (key, extra = {}) => ({
   shop_url: "https://stashbox.ai/search?q=" + key, created_at: "2026-12-01T00:00:00Z", ...extra
 });
 
+const VEC = "https://vec.test/prod-v2";
+
 function system(songs) {
   const rows = new Map(), objects = new Map(), written = new Map();
-  const radio = { songs, fail: new Set(), fetched: [] };
+  const radio = { songs, fail: new Set(), fetched: [], recipes: {}, own: {}, folders: {}, vecDown: false };
   const store = {
     async list(b) { return [...rows].filter(([k]) => k.startsWith(`${b}|`)).map(([k, i]) => ({ ...i, PK: `BRAND#${b}`, SK: k.split("|")[1] })); },
     async get(b, sk) { return rows.get(`${b}|${sk}`) || null; },
@@ -38,6 +40,15 @@ function system(songs) {
     async getJson(key) { return written.has(key) ? structuredClone(written.get(key)) : null; }
   };
   const fetchImpl = async (url) => {
+    if (url.startsWith(VEC)) { // the Radio's VEC visuals (not counted in fetched)
+      if (radio.vecDown) return { ok: false, status: 503, json: async () => ({}) };
+      const u = new URL(url), key = u.searchParams.get("song_key");
+      let body = {};
+      if (u.pathname.endsWith("/radio/vec/recipe")) body = { success: true, recipe: radio.recipes[key] || {} };
+      else if (u.pathname.endsWith("/radio/vec/song-assets")) body = { assets: radio.own[key] || [] };
+      else body = { assets: radio.folders[u.pathname.split("/").at(-2)] || [] };
+      return { ok: true, status: 200, json: async () => body };
+    }
     radio.fetched.push(url);
     if (url === CATALOG) return { ok: true, status: 200, json: async () => ({ songs: radio.songs }) };
     if (radio.fail.has(url)) return { ok: false, status: 404, headers: { get: () => null } };
@@ -49,7 +60,7 @@ function system(songs) {
     files: { luminance: Buffer.from("l"), thumbnail: Buffer.from("t"), cropped: Buffer.from("c") }, crop: {}, source: {}
   });
   let t = 0;
-  const app = createApp({ store, files, cdn: { async invalidate() {} }, compile, fetchImpl, config: { publicBaseUrl: BASE, apiKey: KEY, radioSongsUrl: CATALOG, clock: () => (t += 10) } });
+  const app = createApp({ store, files, cdn: { async invalidate() {} }, compile, fetchImpl, config: { publicBaseUrl: BASE, apiKey: KEY, radioSongsUrl: CATALOG, radioVecApi: VEC, clock: () => (t += 10) } });
   const api = async (method, path, body) => {
     const r = await app.handle({ rawPath: path, headers: { "x-elettro-connect-key": KEY }, requestContext: { http: { method, path } }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: r.statusCode, body: r.body ? JSON.parse(r.body) : {} };
@@ -223,4 +234,32 @@ test("set manifests reject a song whose artwork is missing", () => {
   const { manifest, problems } = buildSetManifest({ brand: "stashbox", set: { slug: "radio", name: "R", triggerIds: ["t"] }, triggers: [trig], rules: [{ triggerId: "t", actionIds: ["x"], order: 0 }], actions: [act], baseUrl: BASE });
   assert.deepEqual(problems, []);
   assert.equal(manifest.triggers[0].actions[0].artwork, BASE + "/stashbox/radio/a/1.png");
+});
+
+test("a song's VEC clips (folders, its own, filtered by the recipe) ride on its song action", async () => {
+  const s = system([song("a"), song("b")]);
+  const clip = (id, extra = {}) => ({ id, type: "clip", url: `https://cdn.test/${id}.mp4`, status: "active", ...extra });
+  s.radio.recipes.a = { folders: [{ enabled: true, folder_id: "f1", active_clip_ids: ["c1", "c2"] }, { enabled: false, folder_id: "f2" }] };
+  s.radio.folders.f1 = [clip("c1"), clip("c2"), clip("c3"), { id: "i1", type: "image", url: "https://cdn.test/i1.jpg" }];
+  s.radio.folders.f2 = [clip("c9")];
+  s.radio.own.a = [clip("o1"), clip("o2", { status: "hidden" })];
+  s.radio.recipes.b = { visual_mode: "artwork_only", folders: [{ folder_id: "f1" }] };
+  await enable(s);
+  await s.api("POST", "/ar/brands/stashbox/radio/sync", {});
+  const set = s.written.get("stashbox/sets/radio/manifest.json");
+  const songOf = (k) => set.triggers.flatMap((t) => t.actions).find((x) => x.type === "song" && x.listen.endsWith("song=" + k));
+  assert.deepEqual(songOf("a").clips, ["https://cdn.test/o1.mp4", "https://cdn.test/c1.mp4", "https://cdn.test/c2.mp4"]);
+  assert.equal(songOf("b").clips, undefined); // artwork only
+
+  // The Radio's VEC service down: the clips already found stay, nothing is republished.
+  s.radio.vecDown = true;
+  const r = (await s.api("POST", "/ar/brands/stashbox/radio/sync", {})).body;
+  assert.deepEqual([r.updated, r.published], [0, []]);
+  // A clip removed in the recipe: the song action follows.
+  s.radio.vecDown = false;
+  s.radio.recipes.a.folders[0].active_clip_ids = ["c2"];
+  const r2 = (await s.api("POST", "/ar/brands/stashbox/radio/sync", {})).body;
+  assert.equal(r2.updated, 1);
+  const set2 = s.written.get("stashbox/sets/radio/manifest.json");
+  assert.deepEqual(set2.triggers.flatMap((t) => t.actions).find((x) => x.type === "song" && x.listen.endsWith("song=a")).clips, ["https://cdn.test/o1.mp4", "https://cdn.test/c2.mp4"]);
 });

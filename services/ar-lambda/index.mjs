@@ -7,6 +7,7 @@
  *   AR_PUBLIC_BASE_URL          https://ar.elettro.com
  *   CONNECTIONS_API_SHARED_SECRET the shared connect key (same value as the dev-api)
  *   RADIO_SONGS_URL             Stashbox Radio's public song list (optional; default in radio-sync.mjs)
+ *   RADIO_VEC_API               Stashbox Radio API for the songs' VEC video clips (optional; default in radio-sync.mjs)
  *
  * A scheduled event {"action":"radio-sync","brand":"stashbox"} (EventBridge, every 6 hours) syncs the Radio song markers.
  */
@@ -22,7 +23,7 @@ async function build() {
     store: await createDynamoStore({ table: AR_TABLE }),
     files: await createFiles({ bucket: AR_BUCKET }),
     cdn: await createCdn({ distributionId: AR_DISTRIBUTION_ID }),
-    config: { publicBaseUrl: AR_PUBLIC_BASE_URL || "https://ar.elettro.com", radioSongsUrl: process.env.RADIO_SONGS_URL || undefined }
+    config: { publicBaseUrl: AR_PUBLIC_BASE_URL || "https://ar.elettro.com", radioSongsUrl: process.env.RADIO_SONGS_URL || undefined, radioVecApi: process.env.RADIO_VEC_API || undefined }
   });
 }
 

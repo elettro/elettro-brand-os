@@ -43,7 +43,7 @@ function publicAction(action, baseUrl) {
     return { type: "gallery", id: action.id, name: action.name, images: action.imageKeys.map((k) => mediaUrl(baseUrl, k)), seconds: action.seconds, scale: action.scale };
   }
   if (action.type === "song") {
-    return { type: "song", id: action.id, name: action.name, title: action.title, artist: action.artist, artwork: mediaUrl(baseUrl, action.artworkKey), audio: action.audioUrl, listen: action.listenUrl, buy: action.buyUrl };
+    return { type: "song", id: action.id, name: action.name, title: action.title, artist: action.artist, artwork: mediaUrl(baseUrl, action.artworkKey), audio: action.audioUrl, clips: action.clips && action.clips.length ? action.clips : undefined, listen: action.listenUrl, buy: action.buyUrl };
   }
   if (action.type === "model") return { type: "model", id: action.id, name: action.name, builtin: action.builtin, scale: action.scale };
   return { type: "link", id: action.id, label: action.label, url: action.url };

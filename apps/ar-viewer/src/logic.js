@@ -151,6 +151,7 @@ export function targetData(triggers) {
  * through its stashboxradio://song/<key> link instead of opening the Radio web page. Anything without a song key stays as is.
  */
 export const APP_SONG_LINK = "stashboxradio://song/";
+export const APP_SHOP_LINK = "stashboxradio://shop/";
 export function listenUrl(listen, app) {
   if (!listen) return listen;
   if (app === "stashbox") {
@@ -162,11 +163,28 @@ export function listenUrl(listen, app) {
   return withUtm(listen);
 }
 
+/** Buy inside the Stashbox app opens the app's own Shop searching for the song's merch (stashboxradio://shop/<key>), not the web store. */
+export function buyUrl(song, app) {
+  if (app === "stashbox" && song && song.listen) {
+    try {
+      const key = new URL(song.listen).searchParams.get("song");
+      if (key) return APP_SHOP_LINK + encodeURIComponent(key);
+    } catch {}
+  }
+  return withUtm(song && song.buy);
+}
+
+/** An app song link that carries on from `seconds` into the song (stashboxradio://song/<key>?t=42.5). Other links stay as they are. */
+export function withSongTime(url, seconds) {
+  if (!String(url || "").startsWith(APP_SONG_LINK) || !(seconds > 1)) return url;
+  return String(url).split("?")[0] + "?t=" + (Math.round(seconds * 10) / 10);
+}
+
 export function songButtons(song, app = "") {
   if (!song) return [];
   const out = [];
   if (song.listen) out.push({ label: "Listen", url: listenUrl(song.listen, app) });
-  if (song.buy) out.push({ label: "Buy", url: withUtm(song.buy) });
+  if (song.buy) out.push({ label: "Buy", url: buyUrl(song, app) });
   return out;
 }
 

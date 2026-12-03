@@ -1,8 +1,8 @@
 /**
  * Stashbox Radio -> AR markers. Reads the Radio's public song list (read only: AR never writes to Radio) and keeps one
  * scannable cover per visible song in step with it:
- *   - a new song gets a marker made from its artwork, a "song" action (artwork on the cover, the song muted until the
- *     viewer taps Sound on, Listen and Buy buttons) and a rule joining the two;
+ *   - a new song gets a marker made from its artwork, a "song" action (the song's VEC video clips, else its artwork, on the
+ *     cover, the song with sound, Listen and Buy buttons) and a rule joining the two;
  *   - a song whose artwork changed (Radio gives the new file a new address) gets its marker rebuilt, keeping its
  *     placement nudge and any action added by hand in Elettro OS;
  *   - a song that is hidden or removed loses its marker;
@@ -19,6 +19,9 @@ import { HttpError, newId } from "./validate.mjs";
 // The same song list the Publishing Engine's song posts read (intelligence/brands/stashbox/planner.json, radioSongsUrl).
 export const DEFAULT_RADIO_SONGS_URL = "https://fmexmp5o52.execute-api.us-east-1.amazonaws.com/default/stashbox-radio-api-dev/radio/songs";
 export const LISTEN_BASE = "https://stashbox.com/radio/";
+// The Radio's VEC visuals (the video clips stashbox.com/radio plays over each song): recipe, the song's own clips, visual folders.
+export const DEFAULT_VEC_API = "https://je3zud66nb.execute-api.us-east-1.amazonaws.com/prod-v2";
+export const MAX_CLIPS = 12;
 export const RADIO_SET = { slug: "radio", name: "Stashbox Radio" };
 export const FEATURED_SET = { slug: "radio-new", name: "Stashbox Radio: newest songs", size: 10 };
 export const RADIO_QR = { slug: "radio", name: "Stashbox Radio scanner" };
@@ -69,12 +72,44 @@ export function songAction(song, artworkKey) {
     artist: song.artist,
     artworkKey,
     audioUrl: song.audioUrl,
+    clips: song.clips && song.clips.length ? song.clips : undefined,
     listenUrl: listenUrl(song.songKey),
     buyUrl: song.buyUrl
   });
 }
 
-const sameAction = (a, b) => ["name", "title", "artist", "artworkKey", "audioUrl", "listenUrl", "buyUrl"].every((k) => (a?.[k] ?? "") === (b?.[k] ?? ""));
+const sameAction = (a, b) => ["name", "title", "artist", "artworkKey", "audioUrl", "listenUrl", "buyUrl"].every((k) => (a?.[k] ?? "") === (b?.[k] ?? ""))
+  && JSON.stringify(a?.clips || []) === JSON.stringify(b?.clips || []);
+
+const unwrapBody = (d) => {
+  if (typeof d?.body === "string") { try { return unwrapBody(JSON.parse(d.body)); } catch { return d; } }
+  return d;
+};
+const rowsOf = (d, names) => {
+  d = unwrapBody(d);
+  if (Array.isArray(d)) return d;
+  for (const n of names) if (Array.isArray(d?.[n])) return d[n];
+  return [];
+};
+const idSet = (x) => new Set((Array.isArray(x) ? x : []).map((v) => String(v ?? "").trim()).filter(Boolean));
+
+/** A VEC asset as a playable clip address, or null (images, hidden or deleted assets, non-https addresses). */
+export function vecClip(a) {
+  if (!a || typeof a !== "object") return null;
+  const kind = String(a.asset_type || a.type || a.media_type || a.content_type || "").toLowerCase();
+  if (!(kind === "clip" || kind === "video" || kind.startsWith("video/"))) return null;
+  const status = String(a.status || "").toLowerCase();
+  if (["hidden", "deleted", "archived", "inactive"].includes(status) || a.hidden === true || a.deleted === true) return null;
+  const url = String(a.public_url || a.url || a.asset_url || a.src || a.file_url || "").trim();
+  if (!isHttps(url) || url.length > 1000) return null;
+  return { id: String(a.id || a.asset_id || url), url };
+}
+
+/** The recipe's include and exclude lists (same rules as the Radio's VEC player). */
+export function pickClips(list, part = {}) {
+  const active = idSet(part.active_clip_ids || part.activeClipIds), excluded = idSet(part.excluded_clip_ids || part.excludedClipIds);
+  return list.filter((c) => !excluded.has(c.id) && !excluded.has(c.url) && (!active.size || active.has(c.id) || active.has(c.url)));
+}
 
 /** JPEG or PNG from the first bytes, whatever the server called it. */
 export function imageType(buf) {
@@ -88,7 +123,43 @@ export function imageType(buf) {
  * @param deps.publishSet(brand, id)  publish one set (app.mjs)
  * @param deps.republishIndex(brand)  rewrite the brand manifest (app.mjs)
  */
-export function createRadioSync({ store, files, compile, load, publishSet, republishIndex, now, fetchImpl = fetch, catalogUrl = DEFAULT_RADIO_SONGS_URL, clock = () => Date.now() }) {
+export function createRadioSync({ store, files, compile, load, publishSet, republishIndex, now, fetchImpl = fetch, catalogUrl = DEFAULT_RADIO_SONGS_URL, vecApi = DEFAULT_VEC_API, clock = () => Date.now() }) {
+  async function getJson(url) {
+    const res = await fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(10000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return unwrapBody(await res.json());
+  }
+
+  /**
+   * The VEC video clips for one song, as the Radio's player builds them: the recipe's visual folders, the song's own clips and
+   * clips borrowed from other songs, each filtered by the recipe. Returns null when the Radio could not be read (keep what we have).
+   */
+  async function songClips(songKey, folderCache) {
+    if (!vecApi) return [];
+    try {
+      const body = await getJson(`${vecApi}/radio/vec/recipe?song_key=${encodeURIComponent(songKey)}`);
+      const r = body.recipe || body.vec_recipe || body.data?.recipe || {};
+      if (String(r.visual_mode || r.visualMode || "").toLowerCase() === "artwork_only") return [];
+      const own = async (key) => rowsOf(await getJson(`${vecApi}/radio/vec/song-assets?song_key=${encodeURIComponent(key)}`), ["assets", "items", "data"]).map(vecClip).filter(Boolean);
+      const folder = (id) => {
+        if (!folderCache.has(id)) folderCache.set(id, getJson(`${vecApi}/radio/visuals/folders/${encodeURIComponent(id)}/assets`).then((b) => rowsOf(b, ["assets", "items", "data"]).map(vecClip).filter(Boolean)));
+        return folderCache.get(id);
+      };
+      const folders = (Array.isArray(r.folders) ? r.folders : []).filter((f) => f && f.enabled !== false && String(f.status || "").toLowerCase() !== "hidden");
+      const borrowedList = [r.borrowed_song_assets, r.borrowed_sources, r.borrowed_songs].find(Array.isArray) || [];
+      const parts = await Promise.all([
+        own(songKey).then((l) => pickClips(l, r.song_assets || r.songAssets || {})),
+        ...folders.map((f) => { const id = String(f.folder_id || f.visual_folder_id || f.id || ""); return id ? folder(id).then((l) => pickClips(l, f)) : []; }),
+        ...borrowedList.filter((x) => x && x.enabled !== false).map((x) => { const k = String(x.song_key || x.source_song_key || x.key || ""); return k ? own(k).then((l) => pickClips(l, x)) : []; })
+      ]);
+      const seen = new Set(), out = [];
+      for (const c of parts.flat()) { if (!seen.has(c.url)) { seen.add(c.url); out.push(c.url); } }
+      return out.slice(0, MAX_CLIPS);
+    } catch {
+      return null;
+    }
+  }
+
   async function fetchCatalog(url) {
     const res = await fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(15000) });
     if (!res.ok) throw new HttpError(502, `the Radio song list answered ${res.status}`);
@@ -178,6 +249,15 @@ export function createRadioSync({ store, files, compile, load, publishSet, repub
     const actionById = new Map(d.actions.map((a) => [a.id, a]));
     let changed = false;
 
+    // VEC clips for every song, a few songs at a time (folders are shared, so each folder is read once per run).
+    const folderCache = new Map(), clipsByKey = new Map();
+    for (let i = 0; i < songs.length; i += 8) {
+      if (clock() - started > budgetMs / 2) break; // a short run keeps the clips it already has
+      const batch = songs.slice(i, i + 8);
+      const got = await Promise.all(batch.map((s) => songClips(s.songKey, folderCache)));
+      batch.forEach((s, j) => { if (got[j]) clipsByKey.set(s.songKey, got[j]); });
+    }
+
     for (const song of songs) {
       let t = byKey.get(song.songKey);
       const needsMarker = !t || !t.target || t.source.artworkUrl !== song.artworkUrl;
@@ -196,8 +276,8 @@ export function createRadioSync({ store, files, compile, load, publishSet, repub
       }
       // The song action follows the Radio's title, artist, audio and shop link.
       const actionId = t.source.actionId;
-      const want = songAction(song, t.imageKey);
       const have = actionById.get(actionId);
+      const want = songAction({ ...song, clips: clipsByKey.has(song.songKey) ? clipsByKey.get(song.songKey) : have?.clips }, t.imageKey);
       if (!have || !sameAction(have, want)) {
         const stamp = now().toISOString();
         await store.put(brand, `ACTION#${actionId}`, { ...(have || {}), ...want, id: actionId, managed: "radio", createdAt: have?.createdAt || stamp, updatedAt: stamp });

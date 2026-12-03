@@ -221,6 +221,10 @@ export function action(input, existing = {}) {
     a.artist = i.artist ? text(i.artist, "artist", { max: 120, required: false }) : "";
     a.artworkKey = ownedKey(i.artworkKey, "artworkKey");
     a.audioUrl = i.audioUrl ? httpsUrl(i.audioUrl, "audioUrl") : undefined;
+    if (i.clips !== undefined) {
+      if (!Array.isArray(i.clips) || i.clips.length > 20) throw bad("clips must be a list of at most 20 video addresses");
+      a.clips = i.clips.map((u) => httpsUrl(u, "clips"));
+    }
     a.listenUrl = httpsUrl(i.listenUrl, "listenUrl");
     a.buyUrl = i.buyUrl ? httpsUrl(i.buyUrl, "buyUrl") : undefined;
   } else if (type === "model") {
