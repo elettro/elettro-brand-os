@@ -251,6 +251,10 @@ The AR Lambda keeps one cover per Radio song (`radio-sync.mjs`). After the new A
 Optional env `RADIO_SONGS_URL` points at a different Radio song list (default: the same list the Publishing Engine reads).
 The viewer files for the S3 console (bucket `elettro-ar-dev-media`, folder `viewer/`) come from the **Build AR viewer**
 workflow artifact; after uploading them, CloudFront, the ar.elettro.com distribution, Invalidations, Create, path `/viewer/*`.
+**Give `viewer/index.html` the metadata `Cache-Control: no-cache`** (S3, the file, Properties, Metadata, Edit, System defined) every
+time it is uploaded in the console: `scripts/ar-deploy-viewer.sh` sets it, the console does not. Without it phones keep the old page
+(seen 2026-12-03: the Stashbox app still showed broken loading images after the fixed page was uploaded and invalidated). The other
+viewer files are versioned by `?v=` in index.html, so they need nothing.
 
 ## Undo (if you need to start over)
 
