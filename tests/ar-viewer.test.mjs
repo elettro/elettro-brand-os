@@ -189,3 +189,14 @@ test("the Scanned songs list keeps the newest scan first, each song once, capped
   assert.equal(big.length, 100);
   assert.equal(big[0].key, "k119");
 });
+
+import { listenUrl } from "../apps/ar-viewer/src/logic.js";
+
+test("inside the Stashbox app, Listen hands the song to the app's player", () => {
+  const listen = "https://stashbox.com/radio/?song=palm-trees%20live";
+  assert.equal(listenUrl(listen, "stashbox"), "stashboxradio://song/palm-trees%20live");
+  assert.equal(listenUrl(listen, ""), "https://stashbox.com/radio/?song=palm-trees+live&utm_source=ar");
+  assert.equal(listenUrl("https://stashbox.com/radio/", "stashbox"), "https://stashbox.com/radio/?utm_source=ar"); // no song key: unchanged
+  const s = sortActions([{ type: "song", listen, buy: "https://shop.example/p" }], "stashbox");
+  assert.deepEqual(s.links.map((b) => b.url), ["stashboxradio://song/palm-trees%20live", "https://shop.example/p?utm_source=ar"]);
+});

@@ -146,20 +146,36 @@ export function targetData(triggers) {
 }
 
 /** A Stashbox Radio song's buttons: Listen (the song on Radio) and Buy (its shop link), both tagged utm_source=ar. */
-export function songButtons(song) {
+/**
+ * Inside the Stashbox Radio app (the scanner was opened with ?app=stashbox) Listen hands the song to the app's own player
+ * through its stashboxradio://song/<key> link instead of opening the Radio web page. Anything without a song key stays as is.
+ */
+export const APP_SONG_LINK = "stashboxradio://song/";
+export function listenUrl(listen, app) {
+  if (!listen) return listen;
+  if (app === "stashbox") {
+    try {
+      const key = new URL(listen).searchParams.get("song");
+      if (key) return APP_SONG_LINK + encodeURIComponent(key);
+    } catch {}
+  }
+  return withUtm(listen);
+}
+
+export function songButtons(song, app = "") {
   if (!song) return [];
   const out = [];
-  if (song.listen) out.push({ label: "Listen", url: withUtm(song.listen) });
+  if (song.listen) out.push({ label: "Listen", url: listenUrl(song.listen, app) });
   if (song.buy) out.push({ label: "Buy", url: withUtm(song.buy) });
   return out;
 }
 
 /** Splits a trigger's actions by what the viewer does with them. Only the first of each AR kind is used. */
-export function sortActions(actions) {
+export function sortActions(actions, app = "") {
   const list = actions || [];
   const first = (type) => list.find((a) => a.type === type) || null;
   const song = first("song");
-  return { video: first("video"), gallery: first("gallery"), model: first("model"), card: first("card"), form: first("form"), calculator: first("calculator"), scratch: first("scratch"), song, links: [...songButtons(song), ...linkButtons(list)] };
+  return { video: first("video"), gallery: first("gallery"), model: first("model"), card: first("card"), form: first("form"), calculator: first("calculator"), scratch: first("scratch"), song, links: [...songButtons(song, app), ...linkButtons(list)] };
 }
 
 /** Which gallery picture is showing after `elapsedSeconds`. */
