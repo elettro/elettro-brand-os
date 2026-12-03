@@ -9,8 +9,17 @@ const apiBaseUrl =
   "https://zkjngy7rdd.execute-api.us-east-1.amazonaws.com";
 
 // Kept in step with HOST_OPS / BAND_OPS in services/dev-api-lambda/multicam.mjs.
-export const HOST_OPS = ["create-session", "list-sessions", "get-session", "add-song", "end-session", "reopen-session", "request-make", "clip-download"] as const;
+export const HOST_OPS = [
+  "create-session", "list-sessions", "get-session", "add-song", "end-session", "reopen-session", "request-make", "clip-download",
+  "set-public", "start-song", "stop-song", "hide-clip", "block-user", "unblock-user"
+] as const;
 export const BAND_OPS = ["join", "band-add-song", "start-upload", "complete-upload", "abort-upload"] as const;
+// The Stashbox Radio app (2026-12-03): signed-in listeners film for public sessions or ones whose QR they scanned.
+export const APP_OPS = [
+  "app-shows", "app-session", "app-live", "app-start-upload", "app-retry-upload", "app-complete-upload", "app-abort-upload", "app-my-clips"
+] as const;
+// The one brand whose sessions the Stashbox app can see and film for.
+export const MULTICAM_APP_BRAND = process.env.MULTICAM_APP_BRAND || "stashbox";
 
 // Brands that can run a MultiCam session (Stashbox first; add a brand here to open it up).
 export const MULTICAM_BRANDS = ["stashbox", "elettro"];
@@ -31,7 +40,11 @@ export async function multicamCall<T = Record<string, unknown>>(body: Record<str
   return { status: response.status, data };
 }
 
-export type McClip = { id: string; songId: string; contributor: string; angle: string; kind: string; filename: string; sizeBytes: number; status: string; createdAt: string; completedAt: string | null };
+export type McClip = {
+  id: string; songId: string; contributor: string; angle: string; kind: string; filename: string; sizeBytes: number; status: string; createdAt: string; completedAt: string | null;
+  // Stashbox app clips (2026-12-03): source "app", the filmer's account, filmed on a Start-song cue, hidden by the host, account blocked.
+  source: "band" | "app"; appUser: string | null; recordedLive: boolean; hidden: boolean; blocked: boolean;
+};
 // What "Make it" renders (kept in step with makeRequest in multicam.mjs; defaults live in the host component,
 // because this file is server-only).
 export type McOutputs = { full: boolean; shorts: number; stills: boolean; quality: "1080p" | "1080p+4k" | "4k" };
@@ -42,6 +55,7 @@ export type McSong = {
 export type McSession = {
   id: string; brand: string; brandName: string; code: string; title: string | null; location: string; sessionDate: string;
   status: string; expiresAt: string; open: boolean; folder: string; deliveryFolder: string;
+  public: boolean; uploadsUntil: string | null; lateOpen: boolean; live: { songId: string; startAt: string } | null;
 };
 export type McSessionDetail = { ok: boolean; error?: string; session: McSession; songs: McSong[] };
-export type McSessionRow = { id: string; title: string | null; location: string; sessionDate: string; status: string; open: boolean; songCount: number; clipCount: number };
+export type McSessionRow = { id: string; title: string | null; location: string; sessionDate: string; status: string; open: boolean; songCount: number; clipCount: number; public: boolean };

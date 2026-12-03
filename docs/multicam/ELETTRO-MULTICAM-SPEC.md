@@ -61,3 +61,33 @@ instead of band logins; S3 for raw clips and rendering, Dropbox + Elettro OS Ass
   client (non-owner) hosts, the edit itself.
 
 AWS steps: `docs/admin/multicam-setup.md`.
+
+## Stashbox app filming (2026-12-03)
+
+Dean's call: MultiCam goes into the **Stashbox Radio app** (Capacitor, `mobile/` in elettro/stashbox) as a **public** feature.
+Any signed-in Stashbox listener can turn their phone into a camera. Random clips are fine; the host hides what doesn't fit.
+
+- **Public sessions.** The host ticks *Public in the Stashbox app* on `/multicam`. The show is then listed in the app.
+  A private session can still be joined from the app by scanning its QR (the app sends the code, like the band page).
+- **Shoot live.** The host taps **▶ Start song** on a song. Every phone with the app's camera open polls `app-live`
+  (about once a second; the web proxy answers from a 1 s cache) and gets `{songId, startAt}` in server time plus
+  `serverTime`, so each phone corrects its own clock, counts down (5 s default, 3-15) and starts recording together.
+  **■ Stop** clears the cue and the phones stop. A cue nobody stopped lapses after 20 minutes. The exact sync is still
+  done in the edit by audio (Phase 3); the cue only gets everyone rolling within about a second.
+- **Upload after.** Public sessions keep taking app clips for `lateDays` after the live window ends (default 14, 0-60),
+  stored as `uploadsUntil`. People pick the song (or *Several songs*) and send clips from their camera roll.
+- **Uploads.** One presigned **PUT** per clip (video only, up to 5 GB; S3's single-PUT limit) so the phone's native
+  background uploader (iOS background `URLSession`) can carry it while the phone is locked or the app is closed.
+  A failed clip asks for a fresh URL (`app-retry-upload`) and sends again; `app-complete-upload` checks the size with HeadObject.
+  Up to 40 clips per person per show.
+- **Who sees what.** Clips go only to the host. A user sees only their own uploads (`app-my-clips`); nothing one user
+  films is shown to another, which keeps Apple's user-generated-content rules (1.2) mostly out of play. The app shows a
+  consent line before the first upload (the footage may be used in Stashbox videos).
+- **Moderation.** Host *Hide* takes a clip out of Make it; *Block user* hides every clip from that account in every
+  session and refuses its uploads (`MultiCamBlockedUser`). Hidden clips still show as sent to their owner.
+- **Identity.** `/api/multicam/app` checks the Stashbox Cognito **access token** (pool `us-east-1_WVKcj6G77`, app client
+  `5md8r5578qagt6cu83c6i3tgtg`, both public at the Stashbox API's `/radio/auth/config`; override with
+  `STASHBOX_COGNITO_POOL_ID` / `STASHBOX_COGNITO_CLIENT_ID`) and passes only `sub` as `appUser`. The brand is pinned to
+  `MULTICAM_APP_BRAND` (default `stashbox`). CORS allows the Capacitor web views (`capacitor://localhost`, `https://localhost`).
+- **New columns** (`setup-multicam-tables-20261101` adds them): `MultiCamSession.public`, `uploadsUntil`, `liveSongId`,
+  `liveStartAt`; `MultiCamClip.appUser`, `source` (`band`/`app`), `hidden`, `recordedLive`; table `MultiCamBlockedUser`.
