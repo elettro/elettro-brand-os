@@ -23,6 +23,16 @@ Adds two columns to `MultiCamSong` (`makeStyle` TEXT, `makeOutputs` JSONB). Afte
    ```
    Until step 2 runs, *Make it* fails with "MultiCam request failed" (the UPDATE names the new columns); everything else keeps working.
 
+## Stashbox app filming (2026-12-03)
+
+Spec: "Stashbox app filming" in `docs/multicam/ELETTRO-MULTICAM-SPEC.md`. After merge, in this order (both `stashbox-audit`):
+1. Deploy the dev-api from the "Build DEV API Lambda" artifact of the merge commit (`docs/admin/deploy-dev-api-lambda.md`).
+2. Re-run the setup action (same two commands as above): the dry run lists the new `missingColumns` (as `Table.column`)
+   and `MultiCamBlockedUser` missing from `existing`; apply adds them (`IF NOT EXISTS`, existing rows untouched).
+   Until then the host page fails with "MultiCam request failed" (it reads the new columns), so run it right after the deploy.
+3. Nothing new in AWS otherwise: the app's PUT is covered by the role's `s3:PutObject`, and phones upload natively
+   (no browser CORS). The web route `/api/multicam/app` deploys with Amplify like every page.
+
 ## Facts checked
 
 - dev-api `elettro-brand-os-dev-api`: `ASSET_UPLOAD_BUCKET=elettro-brand-os-dev-assets`, no `MULTICAM_BUCKET`, 256 MB / 60 s, in the VPC.

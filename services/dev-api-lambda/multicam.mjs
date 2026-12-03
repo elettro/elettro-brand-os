@@ -8,11 +8,17 @@
 // server-side proxies: /api/multicam/host (owner session; host ops) and /api/multicam/band (public; band ops, which
 // all need a valid open session code). The session code is the band's only credential, so every band op checks it.
 // Tables are created by the IAM-only action setup-multicam-tables-20261101 (dry run unless mode:"apply").
+//
+// Stashbox app (2026-12-03, Dean): any signed-in Stashbox Radio app user can film for a public session. A third proxy,
+// /api/multicam/app, verifies the Stashbox Cognito access token and passes the user's id as appUser; app ops are
+// scoped to that user and to the brand the proxy pins. The host can mark a session public, cue "Start song" (every
+// phone with the camera open counts down and records), hide clips and block a user. Public sessions keep taking app
+// uploads for some days after the show (uploadsUntil), so people can add clips to songs that are already done.
 
 import { randomBytes, randomUUID } from "node:crypto";
 import {
   S3Client, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand,
-  AbortMultipartUploadCommand, HeadObjectCommand, GetObjectCommand
+  AbortMultipartUploadCommand, HeadObjectCommand, GetObjectCommand, PutObjectCommand
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
@@ -153,6 +159,48 @@ export function makeRequest(body) {
   return { style: style || null, outputs };
 }
 
+// ---------- Stashbox app: public sessions, Start-song cue, late uploads (2026-12-03) ----------
+
+export const DEFAULT_LATE_UPLOAD_DAYS = 14;
+export const MAX_LATE_UPLOAD_DAYS = 60;
+export const DEFAULT_COUNTDOWN_SECONDS = 5;
+// A cue that nobody stopped stops counting as live after this long, so a forgotten cue can't keep phones recording.
+export const LIVE_CUE_MAX_MINUTES = 20;
+// The app uploads each clip as one presigned PUT through the phone's background uploader (S3's single-PUT limit is 5 GB;
+// a 4K HEVC song is well under 1 GB). Retrying a failed clip asks for a fresh URL and sends the file again.
+export const MAX_APP_CLIP_BYTES = 5 * 1000 ** 3;
+export const MAX_APP_CLIPS_PER_USER = 40;            // per session
+export const APP_URL_SECONDS = 12 * 3600;
+
+// Which kinds of uploads a session takes now. live: the session is open (the show is on); late: a public session
+// still within its upload window after the show. App users need public (or the session code from the QR).
+export function sessionWindows(session, now = new Date()) {
+  const live = sessionIsOpen(session, now);
+  const late = !!session?.uploadsUntil && new Date(session.uploadsUntil).getTime() > now.getTime();
+  return { live, late };
+}
+
+// The current "Start song" cue, or null. startAt is in server time; phones correct for their clock with serverTime.
+export function liveCue(session, now = new Date()) {
+  if (!session?.liveSongId || !session.liveStartAt || !sessionIsOpen(session, now)) return null;
+  const startAt = new Date(session.liveStartAt);
+  if (now.getTime() - startAt.getTime() > LIVE_CUE_MAX_MINUTES * 60 * 1000) return null;
+  return { songId: session.liveSongId, startAt: startAt.toISOString() };
+}
+
+export function lateUploadDays(value) {
+  if (value === undefined || value === null || value === "") return DEFAULT_LATE_UPLOAD_DAYS;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 0 || n > MAX_LATE_UPLOAD_DAYS) return null;
+  return n;
+}
+
+// The Cognito "sub" the app proxy passes; anything else is refused before the database.
+export function cleanAppUser(value) {
+  const text = String(value ?? "");
+  return /^[A-Za-z0-9-]{8,128}$/.test(text) ? text : null;
+}
+
 // ---------- database setup (IAM only) ----------
 
 const TABLES_SQL = [
@@ -206,9 +254,31 @@ const TABLES_SQL = [
   `CREATE INDEX IF NOT EXISTS "MultiCamClip_songId_status_idx" ON "MultiCamClip"("songId","status")`,
   // 2026-11-02: style prompt + outputs on Make it. Safe to re-run on the live tables.
   `ALTER TABLE "MultiCamSong" ADD COLUMN IF NOT EXISTS "makeStyle" TEXT`,
-  `ALTER TABLE "MultiCamSong" ADD COLUMN IF NOT EXISTS "makeOutputs" JSONB`
+  `ALTER TABLE "MultiCamSong" ADD COLUMN IF NOT EXISTS "makeOutputs" JSONB`,
+  // 2026-12-03: Stashbox app (public sessions, Start-song cue, late uploads, hide and block).
+  `ALTER TABLE "MultiCamSession" ADD COLUMN IF NOT EXISTS "public" BOOLEAN NOT NULL DEFAULT false`,
+  `ALTER TABLE "MultiCamSession" ADD COLUMN IF NOT EXISTS "uploadsUntil" TIMESTAMP(3)`,
+  `ALTER TABLE "MultiCamSession" ADD COLUMN IF NOT EXISTS "liveSongId" UUID`,
+  `ALTER TABLE "MultiCamSession" ADD COLUMN IF NOT EXISTS "liveStartAt" TIMESTAMP(3)`,
+  `ALTER TABLE "MultiCamClip" ADD COLUMN IF NOT EXISTS "appUser" TEXT`,
+  `ALTER TABLE "MultiCamClip" ADD COLUMN IF NOT EXISTS "source" TEXT NOT NULL DEFAULT 'band'`,
+  `ALTER TABLE "MultiCamClip" ADD COLUMN IF NOT EXISTS "hidden" BOOLEAN NOT NULL DEFAULT false`,
+  `ALTER TABLE "MultiCamClip" ADD COLUMN IF NOT EXISTS "recordedLive" BOOLEAN NOT NULL DEFAULT false`,
+  `CREATE INDEX IF NOT EXISTS "MultiCamClip_sessionId_appUser_idx" ON "MultiCamClip"("sessionId","appUser")`,
+  `CREATE TABLE IF NOT EXISTS "MultiCamBlockedUser" (
+    "appUser" TEXT PRIMARY KEY,
+    "blockedBy" TEXT,
+    "reason" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`
 ];
-const SONG_COLUMNS = ["makeStyle", "makeOutputs"];
+const TABLES = ["MultiCamSession", "MultiCamSong", "MultiCamClip", "MultiCamBlockedUser"];
+// Columns added after the first setup, as "Table.column"; a dry run lists the ones still missing.
+const ADDED_COLUMNS = [
+  "MultiCamSong.makeStyle", "MultiCamSong.makeOutputs",
+  "MultiCamSession.public", "MultiCamSession.uploadsUntil", "MultiCamSession.liveSongId", "MultiCamSession.liveStartAt",
+  "MultiCamClip.appUser", "MultiCamClip.source", "MultiCamClip.hidden", "MultiCamClip.recordedLive"
+];
 
 export async function runMultiCamSetup(event, connectDatabase, json) {
   if (event.requestContext || event.rawPath || event.path) return json(403, { ok: false, error: "Direct IAM invocation required" });
@@ -217,19 +287,18 @@ export async function runMultiCamSetup(event, connectDatabase, json) {
   try {
     client = await connectDatabase();
     const existing = (await client.query(
-      `SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('MultiCamSession','MultiCamSong','MultiCamClip')`
+      `SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name = ANY($1)`, [TABLES]
     )).rows.map((r) => r.table_name).sort();
-    const songColumns = (await client.query(
-      `SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='MultiCamSong' AND column_name = ANY($1)`,
-      [SONG_COLUMNS]
-    )).rows.map((r) => r.column_name);
-    const missingColumns = SONG_COLUMNS.filter((c) => !songColumns.includes(c));
+    const have = (await client.query(
+      `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema='public' AND table_name = ANY($1)`, [TABLES]
+    )).rows.map((r) => `${r.table_name}.${r.column_name}`);
+    const missingColumns = ADDED_COLUMNS.filter((c) => !have.includes(c));
     if (mode !== "apply") return json(200, { ok: true, mode, note: "Dry run; nothing changed", existing, missingColumns, statements: TABLES_SQL.length });
     await client.query("BEGIN");
     await client.query("CREATE EXTENSION IF NOT EXISTS pgcrypto");
     for (const sql of TABLES_SQL) await client.query(sql);
     await client.query("COMMIT");
-    return json(200, { ok: true, mode, before: existing, created: ["MultiCamSession", "MultiCamSong", "MultiCamClip"].filter((t) => !existing.includes(t)), addedColumns: missingColumns });
+    return json(200, { ok: true, mode, before: existing, created: TABLES.filter((t) => !existing.includes(t)), addedColumns: missingColumns });
   } catch (error) {
     if (client) { try { await client.query("ROLLBACK"); } catch {} }
     console.error("[multicam-setup] failed", error);
@@ -241,8 +310,14 @@ export async function runMultiCamSetup(event, connectDatabase, json) {
 
 // ---------- HTTP route: POST /multicam ----------
 
-export const HOST_OPS = ["create-session", "list-sessions", "get-session", "add-song", "end-session", "reopen-session", "request-make", "clip-download"];
+export const HOST_OPS = [
+  "create-session", "list-sessions", "get-session", "add-song", "end-session", "reopen-session", "request-make", "clip-download",
+  "set-public", "start-song", "stop-song", "hide-clip", "block-user", "unblock-user"
+];
 export const BAND_OPS = ["join", "band-add-song", "start-upload", "complete-upload", "abort-upload"];
+export const APP_OPS = [
+  "app-shows", "app-session", "app-live", "app-start-upload", "app-retry-upload", "app-complete-upload", "app-abort-upload", "app-my-clips"
+];
 
 let s3Client;
 function s3() { return (s3Client ||= new S3Client({})); }
@@ -252,12 +327,14 @@ class Bad extends Error { constructor(status, message) { super(message); this.st
 
 export async function handleMultiCam(body, connectDatabase, json, deps = {}) {
   const op = String(body?.op || "");
-  if (!HOST_OPS.includes(op) && !BAND_OPS.includes(op)) return json(400, { ok: false, error: "Unknown MultiCam op" });
+  if (!HOST_OPS.includes(op) && !BAND_OPS.includes(op) && !APP_OPS.includes(op)) return json(400, { ok: false, error: "Unknown MultiCam op" });
+  if (APP_OPS.includes(op) && !cleanAppUser(body.appUser)) return json(401, { ok: false, error: "Sign in to Stashbox to film" });
   const ctx = { s3: deps.s3 || s3(), presign: deps.presign || getSignedUrl, bucket: deps.bucket ?? bucketName(), now: deps.now || (() => new Date()) };
   let client;
   try {
     client = await connectDatabase();
-    const result = HOST_OPS.includes(op) ? await hostOp(op, body, client, ctx) : await bandOp(op, body, client, ctx);
+    const result = HOST_OPS.includes(op) ? await hostOp(op, body, client, ctx)
+      : APP_OPS.includes(op) ? await appOp(op, body, client, ctx) : await bandOp(op, body, client, ctx);
     return json(200, { ok: true, ...result });
   } catch (error) {
     if (error instanceof Bad) return json(error.status, { ok: false, error: error.message });
@@ -297,24 +374,34 @@ async function insertSong(client, sessionId, title) {
   )).rows[0];
 }
 
-async function sessionDetail(client, session, brand) {
+async function sessionDetail(client, session, brand, now = new Date()) {
   const songs = (await client.query(`SELECT * FROM "MultiCamSong" WHERE "sessionId"=$1 ORDER BY "position","createdAt"`, [session.id])).rows;
   const clips = (await client.query(
-    `SELECT "id","songId","contributor","angle","kind","filename","sizeBytes","status","createdAt","completedAt" FROM "MultiCamClip" WHERE "sessionId"=$1 AND "status"<>'aborted' ORDER BY "createdAt"`,
+    `SELECT "id","songId","contributor","angle","kind","filename","sizeBytes","status","createdAt","completedAt","appUser","source","hidden","recordedLive"
+     FROM "MultiCamClip" WHERE "sessionId"=$1 AND "status"<>'aborted' ORDER BY "createdAt"`,
     [session.id]
   )).rows;
-  const contributors = clips.filter((c) => c.status === "uploaded").map((c) => c.contributor);
+  const appUsers = [...new Set(clips.map((c) => c.appUser).filter(Boolean))];
+  const blocked = appUsers.length
+    ? (await client.query(`SELECT "appUser" FROM "MultiCamBlockedUser" WHERE "appUser" = ANY($1)`, [appUsers])).rows.map((r) => r.appUser)
+    : [];
+  const contributors = clips.filter((c) => c.status === "uploaded" && !c.hidden).map((c) => c.contributor);
+  const windows = sessionWindows(session, now);
   return {
     session: {
       id: session.id, brand: brand.slug, brandName: brand.name, code: session.code, title: session.title, location: session.location,
-      sessionDate: isoOf(session.sessionDate), status: session.status, expiresAt: session.expiresAt, open: sessionIsOpen({ ...session, sessionDate: isoOf(session.sessionDate) }),
+      sessionDate: isoOf(session.sessionDate), status: session.status, expiresAt: session.expiresAt, open: sessionIsOpen({ ...session, sessionDate: isoOf(session.sessionDate) }, now),
       folder: sessionFolder({ ...session, sessionDate: isoOf(session.sessionDate) }),
-      deliveryFolder: deliveryFolderName({ ...session, sessionDate: isoOf(session.sessionDate) }, contributors)
+      deliveryFolder: deliveryFolderName({ ...session, sessionDate: isoOf(session.sessionDate) }, contributors),
+      public: !!session.public, uploadsUntil: session.uploadsUntil || null, lateOpen: windows.late, live: liveCue(session, now)
     },
     songs: songs.map((s) => ({
       id: s.id, title: s.title, slug: s.slug, status: s.status, makeRequestedAt: s.makeRequestedAt, makeRequestedBy: s.makeRequestedBy || null,
       makeStyle: s.makeStyle ?? null, makeOutputs: s.makeOutputs ?? null, longTake: s.slug === LONG_TAKE_SLUG,
-      clips: clips.filter((c) => c.songId === s.id).map((c) => ({ ...c, sizeBytes: Number(c.sizeBytes) }))
+      clips: clips.filter((c) => c.songId === s.id).map((c) => ({
+        ...c, sizeBytes: Number(c.sizeBytes), source: c.source || "band", hidden: !!c.hidden, recordedLive: !!c.recordedLive,
+        blocked: !!c.appUser && blocked.includes(c.appUser)
+      }))
     }))
   };
 }
@@ -344,7 +431,7 @@ async function hostOp(op, body, client, ctx) {
     if (!session) throw new Error("could not allocate a session code");
     const songs = Array.isArray(body.songs) ? body.songs.slice(0, MAX_SONGS_PER_SESSION) : [];
     for (const title of songs) if (cleanLabel(title, 80)) await insertSong(client, session.id, title);
-    return sessionDetail(client, session, brand);
+    return sessionDetail(client, session, brand, ctx.now());
   }
 
   if (op === "list-sessions") {
@@ -357,16 +444,16 @@ async function hostOp(op, body, client, ctx) {
     return {
       sessions: rows.map((s) => ({
         id: s.id, title: s.title, location: s.location, sessionDate: isoOf(s.sessionDate), status: s.status,
-        open: sessionIsOpen({ ...s, sessionDate: isoOf(s.sessionDate) }, ctx.now()), songCount: s.songCount, clipCount: s.clipCount
+        open: sessionIsOpen({ ...s, sessionDate: isoOf(s.sessionDate) }, ctx.now()), songCount: s.songCount, clipCount: s.clipCount, public: !!s.public
       }))
     };
   }
 
   const session = await hostSession(client, brand.id, body.sessionId);
 
-  if (op === "get-session") return sessionDetail(client, session, brand);
+  if (op === "get-session") return sessionDetail(client, session, brand, ctx.now());
 
-  if (op === "add-song") { await insertSong(client, session.id, body.title); return sessionDetail(client, session, brand); }
+  if (op === "add-song") { await insertSong(client, session.id, body.title); return sessionDetail(client, session, brand, ctx.now()); }
 
   if (op === "end-session" || op === "reopen-session") {
     const status = op === "end-session" ? "closed" : "open";
@@ -375,7 +462,7 @@ async function hostOp(op, body, client, ctx) {
       `UPDATE "MultiCamSession" SET "status"=$2,"expiresAt"=$3,"updatedAt"=CURRENT_TIMESTAMP WHERE "id"=$1 RETURNING *`,
       [session.id, status, expiresAt]
     )).rows[0];
-    return sessionDetail(client, row, brand);
+    return sessionDetail(client, row, brand, ctx.now());
   }
 
   if (op === "request-make") {
@@ -387,7 +474,7 @@ async function hostOp(op, body, client, ctx) {
     try { make = makeRequest(body); } catch (error) { throw new Bad(400, error.message); }
     const uploaded = Number((await client.query(
       `SELECT COUNT(*)::int AS n FROM "MultiCamClip" c JOIN "MultiCamSong" g ON g."id"=c."songId"
-       WHERE c."status"='uploaded' AND (c."songId"=$1 OR (g."sessionId"=$2 AND g."slug"=$3))`,
+       WHERE c."status"='uploaded' AND NOT COALESCE(c."hidden",false) AND (c."songId"=$1 OR (g."sessionId"=$2 AND g."slug"=$3))`,
       [song.id, session.id, LONG_TAKE_SLUG]
     )).rows[0].n);
     if (!uploaded) throw new Bad(400, "No clips have finished uploading for this song yet");
@@ -397,7 +484,59 @@ async function hostOp(op, body, client, ctx) {
     );
     // Phase 3 hands this song (style + outputs) to the auto-edit worker; until then the editor (Claude) picks it up.
     // Tapping again while it is still "requested" replaces the style and outputs.
-    return sessionDetail(client, session, brand);
+    return sessionDetail(client, session, brand, ctx.now());
+  }
+
+  if (op === "set-public") {
+    const isPublic = body.public === true;
+    const days = lateUploadDays(body.lateDays);
+    if (days === null) throw new Bad(400, `Late uploads can stay open 0-${MAX_LATE_UPLOAD_DAYS} days`);
+    // Late uploads run from the end of the live window (or from now, if it already ended).
+    const from = Math.max(new Date(session.expiresAt).getTime(), ctx.now().getTime());
+    const uploadsUntil = isPublic && days ? new Date(from + days * 86400 * 1000) : null;
+    const row = (await client.query(
+      `UPDATE "MultiCamSession" SET "public"=$2,"uploadsUntil"=$3,"updatedAt"=CURRENT_TIMESTAMP WHERE "id"=$1 RETURNING *`,
+      [session.id, isPublic, uploadsUntil]
+    )).rows[0];
+    return sessionDetail(client, row, brand, ctx.now());
+  }
+
+  if (op === "start-song" || op === "stop-song") {
+    let songId = null, startAt = null;
+    if (op === "start-song") {
+      if (!sessionIsOpen({ ...session, sessionDate: isoOf(session.sessionDate) }, ctx.now())) throw new Bad(409, "Reopen the session to start a song");
+      const song = (await client.query(`SELECT * FROM "MultiCamSong" WHERE "id"=$1 AND "sessionId"=$2`, [String(body.songId || ""), session.id])).rows[0];
+      if (!song) throw new Bad(404, "Song not found");
+      if (song.slug === LONG_TAKE_SLUG) throw new Bad(400, "Pick a song to start");
+      const countdown = Math.min(15, Math.max(3, Number(body.countdown) || DEFAULT_COUNTDOWN_SECONDS));
+      songId = song.id;
+      startAt = new Date(ctx.now().getTime() + countdown * 1000);
+    }
+    const row = (await client.query(
+      `UPDATE "MultiCamSession" SET "liveSongId"=$2,"liveStartAt"=$3,"updatedAt"=CURRENT_TIMESTAMP WHERE "id"=$1 RETURNING *`,
+      [session.id, songId, startAt]
+    )).rows[0];
+    return sessionDetail(client, row, brand, ctx.now());
+  }
+
+  if (op === "hide-clip") {
+    const r = await client.query(`UPDATE "MultiCamClip" SET "hidden"=$3 WHERE "id"=$1 AND "sessionId"=$2 RETURNING "id"`, [String(body.clipId || ""), session.id, body.hidden !== false]);
+    if (!r.rows[0]) throw new Bad(404, "Clip not found");
+    return sessionDetail(client, session, brand, ctx.now());
+  }
+
+  if (op === "block-user" || op === "unblock-user") {
+    const clip = (await client.query(`SELECT * FROM "MultiCamClip" WHERE "id"=$1 AND "sessionId"=$2`, [String(body.clipId || ""), session.id])).rows[0];
+    if (!clip) throw new Bad(404, "Clip not found");
+    if (!clip.appUser) throw new Bad(400, "Only clips from the Stashbox app can be blocked by account");
+    if (op === "block-user") {
+      await client.query(`INSERT INTO "MultiCamBlockedUser" ("appUser","blockedBy","reason") VALUES ($1,$2,$3) ON CONFLICT ("appUser") DO NOTHING`, [clip.appUser, who, cleanLabel(body.reason, 200)]);
+      // Every clip from that account, in every session, leaves the edit.
+      await client.query(`UPDATE "MultiCamClip" SET "hidden"=true WHERE "appUser"=$1`, [clip.appUser]);
+    } else {
+      await client.query(`DELETE FROM "MultiCamBlockedUser" WHERE "appUser"=$1`, [clip.appUser]);
+    }
+    return sessionDetail(client, session, brand, ctx.now());
   }
 
   if (op === "clip-download") {
@@ -508,4 +647,150 @@ async function bandOp(op, body, client, ctx) {
     return { clipId: clip.id, status: "aborted" };
   }
   throw new Bad(400, "Unknown MultiCam op");
+}
+
+// ----- app ops: a signed-in Stashbox app user (appUser = Cognito sub, checked by /api/multicam/app) -----
+//
+// An app user reaches a session two ways: the host made it public (listed in the app), or they scanned its QR, in which
+// case the app sends the code and it works like the band page. Clips are theirs alone: they see their own uploads and
+// nobody else's, so nothing one user films is shown to another (Apple's user-generated-content rules then mostly
+// don't apply; the host still hides clips and blocks accounts).
+
+async function appSession(client, brand, body, now) {
+  const code = body.code ? normalizeCode(body.code) : null;
+  let row;
+  if (code) {
+    row = (await client.query(`SELECT * FROM "MultiCamSession" WHERE "code"=$1 AND "brandId"=$2`, [code, brand.id])).rows[0];
+  } else if (/^[0-9a-f-]{36}$/i.test(String(body.sessionId || ""))) {
+    row = (await client.query(`SELECT * FROM "MultiCamSession" WHERE "id"=$1 AND "brandId"=$2 AND "public"=true`, [body.sessionId, brand.id])).rows[0];
+  }
+  if (!row) throw new Bad(404, "This show isn't open for filming");
+  const session = { ...row, sessionDate: isoOf(row.sessionDate) };
+  const { live, late } = sessionWindows(session, now);
+  if (!live && !(session.public && late)) throw new Bad(410, "Filming for this show has closed");
+  return { session, live, late: !!session.public && late };
+}
+
+function publicSessionInfo(session) {
+  return { id: session.id, title: session.title, location: session.location, sessionDate: isoOf(session.sessionDate) };
+}
+
+async function appOp(op, body, client, ctx) {
+  const now = ctx.now();
+  const appUser = cleanAppUser(body.appUser);
+  const brand = await brandBySlug(client, body.brand);
+
+  if (op === "app-shows") {
+    const rows = (await client.query(
+      `SELECT * FROM "MultiCamSession" WHERE "brandId"=$1 AND "public"=true
+         AND (("status"='open' AND "expiresAt">$2) OR "uploadsUntil">$2)
+       ORDER BY "sessionDate" DESC, "createdAt" DESC LIMIT 30`,
+      [brand.id, now]
+    )).rows;
+    return {
+      serverTime: now.toISOString(),
+      shows: rows.map((row) => {
+        const s = { ...row, sessionDate: isoOf(row.sessionDate) };
+        const w = sessionWindows(s, now);
+        return { ...publicSessionInfo(s), live: w.live, uploadsUntil: s.uploadsUntil || null, cue: !!liveCue(s, now) };
+      })
+    };
+  }
+
+  const { session, live, late } = await appSession(client, brand, body, now);
+  const blocked = !!(await client.query(`SELECT 1 FROM "MultiCamBlockedUser" WHERE "appUser"=$1`, [appUser])).rows[0];
+
+  if (op === "app-live") {
+    const cue = live ? liveCue(session, now) : null;
+    const title = cue ? (await client.query(`SELECT "title" FROM "MultiCamSong" WHERE "id"=$1`, [cue.songId])).rows[0]?.title : null;
+    return { serverTime: now.toISOString(), live, late, cue: cue ? { ...cue, songTitle: title || "" } : null };
+  }
+
+  if (op === "app-session") {
+    const songs = (await client.query(`SELECT "id","title","slug" FROM "MultiCamSong" WHERE "sessionId"=$1 ORDER BY "position","createdAt"`, [session.id])).rows;
+    const cue = live ? liveCue(session, now) : null;
+    return {
+      serverTime: now.toISOString(),
+      session: { ...publicSessionInfo(session), brandName: brand.name, live, late, uploadsUntil: session.uploadsUntil || null },
+      angles: DEFAULT_ANGLES, longTakeTitle: LONG_TAKE_TITLE,
+      songs: songs.map((s) => ({ id: s.id, title: s.title, longTake: s.slug === LONG_TAKE_SLUG })),
+      cue: cue ? { ...cue, songTitle: songs.find((s) => s.id === cue.songId)?.title || "" } : null
+    };
+  }
+
+  if (op === "app-my-clips") {
+    const rows = (await client.query(
+      `SELECT c."id",c."angle",c."status",c."sizeBytes",c."createdAt",c."recordedLive",g."title" AS "songTitle"
+       FROM "MultiCamClip" c JOIN "MultiCamSong" g ON g."id"=c."songId"
+       WHERE c."sessionId"=$1 AND c."appUser"=$2 AND c."status"<>'aborted' ORDER BY c."createdAt" DESC`,
+      [session.id, appUser]
+    )).rows;
+    // A hidden clip still shows as sent to its owner; hiding is the host's call, not a message to the user.
+    return { clips: rows.map((c) => ({ id: c.id, songTitle: c.songTitle, angle: c.angle, status: c.status, sizeBytes: Number(c.sizeBytes), recordedLive: !!c.recordedLive, createdAt: c.createdAt })) };
+  }
+
+  if (blocked) throw new Bad(403, "This account can't upload to MultiCam");
+
+  if (op === "app-start-upload") {
+    if (!ctx.bucket) throw new Error("MULTICAM_BUCKET is not configured");
+    const song = (await client.query(`SELECT * FROM "MultiCamSong" WHERE "id"=$1 AND "sessionId"=$2`, [String(body.songId || ""), session.id])).rows[0];
+    if (!song) throw new Bad(404, "Pick a song first");
+    const contributor = cleanLabel(body.contributor, 40);
+    const angle = cleanLabel(body.angle, 30);
+    if (!contributor || !angle) throw new Bad(400, "Your name and your angle are required");
+    const type = clipExtension(body.filename);
+    if (!type || type.kind !== "video") throw new Bad(400, "That file isn't a video (mp4, mov, m4v, webm)");
+    const size = Number(body.size);
+    if (!Number.isSafeInteger(size) || size < 1 || size > MAX_APP_CLIP_BYTES) throw new Bad(400, "Videos up to 5 GB can be sent from the app");
+    const counts = (await client.query(
+      `SELECT COUNT(*)::int AS n, COUNT(*) FILTER (WHERE "appUser"=$2)::int AS mine FROM "MultiCamClip" WHERE "sessionId"=$1`, [session.id, appUser]
+    )).rows[0];
+    if (Number(counts.n) >= MAX_CLIPS_PER_SESSION) throw new Bad(400, "This show has reached its clip limit");
+    if (Number(counts.mine) >= MAX_APP_CLIPS_PER_USER) throw new Bad(400, `You can send up to ${MAX_APP_CLIPS_PER_USER} clips for one show`);
+
+    const uniq = randomUUID().replace(/-/g, "").slice(0, 6);
+    const filename = clipFilename({ sessionDate: session.sessionDate, location: session.location, songTitle: song.title, contributor, angle, ext: type.ext, uniq });
+    const brandSlug = brand.slug;
+    const key = clipKey({ brandSlug, session, songSlug: song.slug, filename });
+    const contentType = /^video\/[\w.+-]{1,60}$/.test(String(body.contentType || "")) ? String(body.contentType) : "video/mp4";
+    const recordedLive = body.recordedLive === true && live;
+    const clip = (await client.query(
+      `INSERT INTO "MultiCamClip" ("sessionId","songId","contributor","angle","kind","filename","originalName","contentType","sizeBytes","partSize","partCount","bucket","s3Key","uploadId","appUser","source","recordedLive")
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'app',$16) RETURNING "id"`,
+      [session.id, song.id, contributor, angle, type.kind, filename, String(body.filename).slice(0, 200), contentType, size, size, 1, ctx.bucket, key, null, appUser, recordedLive]
+    )).rows[0];
+    return { clipId: clip.id, filename, ...(await appPutUrl(ctx, { bucket: ctx.bucket, s3Key: key, contentType })) };
+  }
+
+  const clip = (await client.query(`SELECT * FROM "MultiCamClip" WHERE "id"=$1 AND "sessionId"=$2 AND "appUser"=$3`, [String(body.clipId || ""), session.id, appUser])).rows[0];
+  if (!clip) throw new Bad(404, "Upload not found");
+
+  if (op === "app-retry-upload") {
+    if (clip.status !== "uploading") throw new Bad(409, clip.status === "uploaded" ? "This clip is already in" : "This upload was cancelled");
+    return { clipId: clip.id, filename: clip.filename, ...(await appPutUrl(ctx, { bucket: clip.bucket, s3Key: clip.s3Key, contentType: clip.contentType })) };
+  }
+
+  if (op === "app-complete-upload") {
+    if (clip.status === "uploaded") return { clipId: clip.id, status: "uploaded" };
+    if (clip.status !== "uploading") throw new Bad(409, "This upload was cancelled");
+    let head;
+    try { head = await ctx.s3.send(new HeadObjectCommand({ Bucket: clip.bucket, Key: clip.s3Key })); }
+    catch { throw new Bad(409, "The video hasn't arrived yet"); }
+    if (Number(head.ContentLength) !== Number(clip.sizeBytes)) throw new Bad(409, "Uploaded size does not match the file");
+    await client.query(`UPDATE "MultiCamClip" SET "status"='uploaded',"completedAt"=CURRENT_TIMESTAMP WHERE "id"=$1`, [clip.id]);
+    return { clipId: clip.id, status: "uploaded" };
+  }
+
+  if (op === "app-abort-upload") {
+    if (clip.status === "uploading") await client.query(`UPDATE "MultiCamClip" SET "status"='aborted' WHERE "id"=$1`, [clip.id]);
+    return { clipId: clip.id, status: clip.status === "uploaded" ? "uploaded" : "aborted" };
+  }
+  throw new Bad(400, "Unknown MultiCam op");
+}
+
+async function appPutUrl(ctx, { bucket, s3Key, contentType }) {
+  // The key already names the session and song, so no metadata: one signed header keeps the phone's request simple.
+  const url = await ctx.presign(ctx.s3, new PutObjectCommand({ Bucket: bucket, Key: s3Key, ContentType: contentType }),
+    { expiresIn: APP_URL_SECONDS, signableHeaders: new Set(["content-type"]) });
+  return { url, method: "PUT", expiresIn: APP_URL_SECONDS, headers: { "Content-Type": contentType } };
 }

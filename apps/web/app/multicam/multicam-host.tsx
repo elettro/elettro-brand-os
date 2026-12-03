@@ -1,6 +1,7 @@
 "use client";
 // Elettro MultiCam host console: start a session, show its QR code, watch the angles arrive, then Make it with a
-// style prompt and the outputs to render.
+// style prompt and the outputs to render. Since 2026-12-03 a session can also be public in the Stashbox Radio app:
+// listeners film on the host's Start-song cue or add clips after the show, and the host hides clips or blocks accounts.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import qrcode from "qrcode-generator";
 import type { McOutputs, McSessionDetail, McSessionRow, McSong } from "@/lib/multicam";
@@ -13,6 +14,7 @@ async function host<T = Record<string, unknown>>(body: Record<string, unknown>):
 }
 
 function today() { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
+const LATE_DAYS = [0, 3, 7, 14, 30];
 const fmtSize = (n: number) => (n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(2) + " GB" : Math.max(1, Math.round(n / 1024 / 1024)) + " MB");
 const MAKE_LABEL: Record<string, string> = { collecting: "Make it", requested: "Requested ✓", rendering: "Rendering…", done: "Done ✓" };
 // Kept in step with makeRequest in services/dev-api-lambda/multicam.mjs.
@@ -45,6 +47,7 @@ export function MultiCamHost({ brands, publicOrigin }: { brands: string[]; publi
   const [makeFor, setMakeFor] = useState<string | null>(null);
   const [style, setStyle] = useState("");
   const [outputs, setOutputs] = useState<McOutputs>(DEFAULT_OUTPUTS);
+  const [lateDays, setLateDays] = useState(14);
 
   const act = useCallback(async <T,>(body: Record<string, unknown>) => {
     setError("");
@@ -59,9 +62,10 @@ export function MultiCamHost({ brands, publicOrigin }: { brands: string[]; publi
   useEffect(() => {
     if (!detail?.session.open) return;
     const id = detail.session.id;
-    const t = setInterval(() => { host<McSessionDetail>({ brand, op: "get-session", sessionId: id }).then(setDetail).catch(() => {}); }, 5000);
+    const every = detail.session.live ? 2000 : 5000;
+    const t = setInterval(() => { host<McSessionDetail>({ brand, op: "get-session", sessionId: id }).then(setDetail).catch(() => {}); }, every);
     return () => clearInterval(t);
-  }, [detail?.session.id, detail?.session.open, brand]);
+  }, [detail?.session.id, detail?.session.open, !!detail?.session.live, brand]);
 
   const link = detail ? `${publicOrigin}/mc/${detail.session.code}` : "";
   const qrSvg = useMemo(() => {
@@ -149,6 +153,13 @@ export function MultiCamHost({ brands, publicOrigin }: { brands: string[]; publi
                       : <button className="mcx-btn ghost" disabled={busy} onClick={() => op({ op: "reopen-session" })}>Reopen</button>}
                   </div>
                   <p className="mcx-mu small">Only you can open this page. Anyone who scans the QR can upload until the session ends. Delivery folder: <code>{detail.session.deliveryFolder}</code></p>
+                  <div className="mcx-app">
+                    <label><input type="checkbox" checked={detail.session.public} disabled={busy} onChange={(e) => op({ op: "set-public", public: e.target.checked, lateDays })} /> <b>Public in the Stashbox app</b></label>
+                    <label className="mcx-mu small">late uploads for <select className="mcx-input mcx-small" value={lateDays} onChange={(e) => { const d = Number(e.target.value); setLateDays(d); if (detail.session.public) op({ op: "set-public", public: true, lateDays: d }); }}>{LATE_DAYS.map((d) => <option key={d} value={d}>{d} days</option>)}</select> after the show</label>
+                    <p className="mcx-mu small">{detail.session.public
+                      ? <>Signed-in Stashbox listeners see this show in the app and can film it. {detail.session.uploadsUntil ? <>They can add clips until {new Date(detail.session.uploadsUntil).toLocaleString()}.</> : "No uploads after the show."}</>
+                      : "Off: only people with the QR can upload (the app can scan it too)."}</p>
+                  </div>
                 </div>
               </div>
 
@@ -158,7 +169,10 @@ export function MultiCamHost({ brands, publicOrigin }: { brands: string[]; publi
                 return (
                   <div key={song.id} className="mcx-card">
                     <div className="mcx-songhead">
-                      <h2>{song.title}</h2>
+                      <h2>{song.title}{detail.session.live?.songId === song.id && <span className="mcx-live"> ● LIVE</span>}</h2>
+                      {!song.longTake && detail.session.open && (detail.session.live?.songId === song.id
+                        ? <button className="mcx-btn ghost" disabled={busy} onClick={() => op({ op: "stop-song" })}>■ Stop</button>
+                        : <button className="mcx-btn ghost" disabled={busy} title="Every phone with the Stashbox camera open counts down 5 s and records" onClick={() => op({ op: "start-song", songId: song.id })}>▶ Start song</button>)}
                       <span className="mcx-mu">{uploaded.length} in{song.clips.length > uploaded.length ? ` · ${song.clips.length - uploaded.length} uploading` : ""}{!song.longTake && longTakes ? ` · +${longTakes} long take${longTakes > 1 ? "s" : ""}` : ""}</span>
                       {song.longTake ? <span className="mcx-mu small">Used by every song; the edit finds each song in these by sound.</span> :
                       <button className={"mcx-make" + (song.status !== "collecting" ? " done" : "")} disabled={busy || !(uploaded.length || longTakes) || (song.status !== "collecting" && song.status !== "requested") || makeFor === song.id} onClick={() => openMake(song)}>
@@ -167,10 +181,14 @@ export function MultiCamHost({ brands, publicOrigin }: { brands: string[]; publi
                     </div>
                     {song.clips.length === 0 && <p className="mcx-mu">Waiting for the first clip…</p>}
                     {song.clips.map((c) => (
-                      <div key={c.id} className="mcx-clip">
-                        <span><b>{c.angle}</b> · {c.contributor}</span>
+                      <div key={c.id} className={"mcx-clip" + (c.hidden ? " hidden" : "")}>
+                        <span><b>{c.angle}</b> · {c.contributor}{c.source === "app" && <span className="mcx-tag">app</span>}{c.recordedLive && <span className="mcx-tag">on cue</span>}{c.hidden && <span className="mcx-tag">hidden</span>}{c.blocked && <span className="mcx-tag bad">blocked</span>}</span>
                         <span className="mcx-mu">{fmtSize(c.sizeBytes)}</span>
-                        {c.status === "uploaded" ? <button className="mcx-link" onClick={() => download(c.id)}>Download</button> : <span className="mcx-mu">uploading…</span>}
+                        <span className="mcx-clipacts">
+                          {c.status === "uploaded" ? <button className="mcx-link" onClick={() => download(c.id)}>Download</button> : <span className="mcx-mu">uploading…</span>}
+                          <button className="mcx-link" disabled={busy} onClick={() => op({ op: "hide-clip", clipId: c.id, hidden: !c.hidden })}>{c.hidden ? "Unhide" : "Hide"}</button>
+                          {c.source === "app" && <button className="mcx-link" disabled={busy} onClick={() => op({ op: c.blocked ? "unblock-user" : "block-user", clipId: c.id })}>{c.blocked ? "Unblock" : "Block user"}</button>}
+                        </span>
                       </div>
                     ))}
                     {makeFor === song.id && (
@@ -257,5 +275,13 @@ const CSS = `
 .mcx-style{margin:0;font-style:italic;white-space:pre-wrap}
 .mcx-req p{margin:0}
 .mcx-addsong{flex-direction:row}
+.mcx-app{border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:6px}
+.mcx-app label{display:flex;align-items:center;gap:6px}
+.mcx-app p{margin:0}
+.mcx-live{color:#ff4d4d;font-size:13px;font-weight:800}
+.mcx-tag{margin-left:6px;font-size:11px;padding:1px 7px;border-radius:99px;background:var(--panel-soft);border:1px solid var(--line);color:var(--muted)}
+.mcx-tag.bad{color:var(--danger);border-color:var(--danger)}
+.mcx-clip.hidden{opacity:.5}
+.mcx-clipacts{display:flex;gap:10px}
 .mcx-addsong .mcx-input{flex:1}
 `;

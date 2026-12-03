@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   newSessionCode, normalizeCode, slug, cleanLabel, isoDate, yymmdd, clipExtension, partPlan, sessionFolder, clipFilename,
   clipKey, deliveryFolderName, sessionIsOpen, validParts, handleMultiCam, runMultiCamSetup, HOST_OPS, BAND_OPS,
-  CODE_LENGTH, MIN_PART_BYTES, MAX_PARTS, LONG_TAKE_TITLE, LONG_TAKE_SLUG, makeRequest, cleanStyle, DEFAULT_OUTPUTS, MAX_STYLE_CHARS
+  CODE_LENGTH, MIN_PART_BYTES, MAX_PARTS, LONG_TAKE_TITLE, LONG_TAKE_SLUG, makeRequest, cleanStyle, DEFAULT_OUTPUTS, MAX_STYLE_CHARS,
+  APP_OPS, sessionWindows, liveCue, lateUploadDays, cleanAppUser, LIVE_CUE_MAX_MINUTES, MAX_APP_CLIP_BYTES, DEFAULT_LATE_UPLOAD_DAYS
 } from "../services/dev-api-lambda/multicam.mjs";
 
 const json = (status, body) => ({ status, body });
@@ -78,6 +79,8 @@ test("completed parts must be complete, in order and well-formed", () => {
 
 test("host and band op lists do not overlap", () => {
   assert.equal(HOST_OPS.filter((op) => BAND_OPS.includes(op)).length, 0);
+  assert.equal(APP_OPS.filter((op) => HOST_OPS.includes(op) || BAND_OPS.includes(op)).length, 0);
+  assert.ok(APP_OPS.every((op) => op.startsWith("app-")));
 });
 
 // ---------- ops against a fake database and S3 ----------
@@ -215,7 +218,7 @@ test("setup action is IAM-only and a dry run by default", async () => {
   assert.equal(dry.body.mode, "dry-run");
   assert.ok(!queries.some((q) => q.includes("CREATE TABLE")));
   const applied = await runMultiCamSetup({ mode: "apply" }, connect, json);
-  assert.deepEqual(applied.body.created, ["MultiCamSession", "MultiCamSong", "MultiCamClip"]);
+  assert.deepEqual(applied.body.created, ["MultiCamSession", "MultiCamSong", "MultiCamClip", "MultiCamBlockedUser"]);
   assert.ok(queries.some((q) => q.includes('CREATE TABLE IF NOT EXISTS "MultiCamClip"')));
 });
 
@@ -270,9 +273,201 @@ test("setup adds the Make-it columns to existing tables", async () => {
   const queries = [];
   const connect = async () => ({ async query(sql) { queries.push(sql); return { rows: [] }; }, async end() {} });
   const dry = await runMultiCamSetup({}, connect, json);
-  assert.deepEqual(dry.body.missingColumns, ["makeStyle", "makeOutputs"]);
+  assert.deepEqual(dry.body.missingColumns.slice(0, 2), ["MultiCamSong.makeStyle", "MultiCamSong.makeOutputs"]);
   assert.ok(!queries.some((q) => q.includes("ALTER TABLE")));
   const applied = await runMultiCamSetup({ mode: "apply" }, connect, json);
-  assert.deepEqual(applied.body.addedColumns, ["makeStyle", "makeOutputs"]);
+  assert.deepEqual(applied.body.addedColumns.slice(0, 2), ["MultiCamSong.makeStyle", "MultiCamSong.makeOutputs"]);
   assert.ok(queries.some((q) => q.includes('ADD COLUMN IF NOT EXISTS "makeStyle"')));
+});
+
+// ---------- Stashbox app: public sessions, Start-song cue, late uploads, hide and block (2026-12-03) ----------
+
+const NOW = new Date("2026-11-08T20:00:00Z");
+const USER = "6f1c2d3e-0000-4000-8000-00000000aaaa";
+const OTHER = "6f1c2d3e-0000-4000-8000-00000000bbbb";
+
+test("upload windows, the live cue and the inputs the app proxy passes", () => {
+  const open = { status: "open", expiresAt: "2026-11-09T02:00:00Z" };
+  assert.deepEqual(sessionWindows(open, NOW), { live: true, late: false });
+  assert.deepEqual(sessionWindows({ ...open, status: "closed", uploadsUntil: "2026-11-20T00:00:00Z" }, NOW), { live: false, late: true });
+  assert.deepEqual(sessionWindows({ ...open, status: "closed", uploadsUntil: "2026-11-01T00:00:00Z" }, NOW), { live: false, late: false });
+
+  const cued = { ...open, liveSongId: "song-1", liveStartAt: "2026-11-08T20:00:05Z" };
+  assert.deepEqual(liveCue(cued, NOW), { songId: "song-1", startAt: "2026-11-08T20:00:05.000Z" });
+  assert.equal(liveCue({ ...cued, status: "closed" }, NOW), null, "an ended session has no cue");
+  assert.equal(liveCue(cued, new Date(Date.parse(cued.liveStartAt) + (LIVE_CUE_MAX_MINUTES + 1) * 60000)), null, "a forgotten cue lapses");
+  assert.equal(liveCue(open, NOW), null);
+
+  assert.equal(lateUploadDays(undefined), DEFAULT_LATE_UPLOAD_DAYS);
+  assert.equal(lateUploadDays(0), 0);
+  assert.equal(lateUploadDays(61), null);
+  assert.equal(lateUploadDays(1.5), null);
+  assert.equal(cleanAppUser(USER), USER);
+  assert.equal(cleanAppUser("x"), null);
+  assert.equal(cleanAppUser("a b; drop"), null);
+});
+
+function appWorld({ session: over = {} } = {}) {
+  const brand = { id: "b1", slug: "stashbox", name: "Stashbox" };
+  const session = {
+    id: "5e551011-0000-4000-8000-000000000001", brandId: "b1", code: "ABCDEFGHJK", title: "Stashbox Does Dylan", location: "Studio One",
+    sessionDate: "2026-11-08", status: "open", expiresAt: "2026-11-09T02:00:00Z", public: true, uploadsUntil: null, liveSongId: null, liveStartAt: null, ...over
+  };
+  const songs = [
+    { id: "50000000-0000-4000-8000-000000000001", sessionId: session.id, title: "Simple Twist", slug: "simple-twist", position: 0, status: "collecting" },
+    { id: "50000000-0000-4000-8000-000000000002", sessionId: session.id, title: LONG_TAKE_TITLE, slug: LONG_TAKE_SLUG, position: 1, status: "collecting" }
+  ];
+  const clips = [];
+  const blocked = new Set();
+  const client = {
+    async query(sql, p = []) {
+      if (sql.includes('FROM "Brand"')) return { rows: p[0] === "stashbox" ? [brand] : [] };
+      if (sql.includes('FROM "MultiCamSession" WHERE "brandId"=$1 AND "public"=true')) return { rows: session.public ? [session] : [] };
+      if (sql.includes('FROM "MultiCamSession" WHERE "code"=$1')) return { rows: p[0] === session.code ? [session] : [] };
+      if (sql.includes('FROM "MultiCamSession" WHERE "id"=$1 AND "brandId"=$2 AND "public"=true')) return { rows: p[0] === session.id && session.public ? [session] : [] };
+      if (sql.includes('SELECT * FROM "MultiCamSession" WHERE "id"=$1 AND "brandId"=$2')) return { rows: p[0] === session.id ? [session] : [] };
+      if (sql.includes('UPDATE "MultiCamSession" SET "public"')) { Object.assign(session, { public: p[1], uploadsUntil: p[2] }); return { rows: [session] }; }
+      if (sql.includes('UPDATE "MultiCamSession" SET "liveSongId"')) { Object.assign(session, { liveSongId: p[1], liveStartAt: p[2] }); return { rows: [session] }; }
+      if (sql.includes('SELECT 1 FROM "MultiCamBlockedUser"')) return { rows: blocked.has(p[0]) ? [{}] : [] };
+      if (sql.includes('SELECT "appUser" FROM "MultiCamBlockedUser"')) return { rows: p[0].filter((u) => blocked.has(u)).map((appUser) => ({ appUser })) };
+      if (sql.includes('INSERT INTO "MultiCamBlockedUser"')) { blocked.add(p[0]); return { rows: [] }; }
+      if (sql.includes('DELETE FROM "MultiCamBlockedUser"')) { blocked.delete(p[0]); return { rows: [] }; }
+      if (sql.includes('SELECT "title" FROM "MultiCamSong"')) return { rows: songs.filter((s) => s.id === p[0]) };
+      if (sql.includes('FROM "MultiCamSong" WHERE "id"=$1 AND "sessionId"=$2')) return { rows: songs.filter((s) => s.id === p[0]) };
+      if (sql.includes('FROM "MultiCamSong" WHERE "sessionId"=$1 ORDER BY')) return { rows: songs };
+      if (sql.includes('COUNT(*) FILTER')) return { rows: [{ n: clips.length, mine: clips.filter((c) => c.appUser === p[1]).length }] };
+      if (sql.includes('INSERT INTO "MultiCamClip"')) {
+        const c = { id: "clip-" + clips.length, sessionId: p[0], songId: p[1], contributor: p[2], angle: p[3], kind: p[4], filename: p[5], contentType: p[7], sizeBytes: p[8], bucket: p[11], s3Key: p[12], appUser: p[14], source: "app", recordedLive: p[15], hidden: false, status: "uploading" };
+        clips.push(c); return { rows: [{ id: c.id }] };
+      }
+      if (sql.includes('"appUser"=$3')) return { rows: clips.filter((c) => c.id === p[0] && c.appUser === p[2]) };
+      if (sql.includes('SELECT * FROM "MultiCamClip" WHERE "id"=$1 AND "sessionId"=$2')) return { rows: clips.filter((c) => c.id === p[0]) };
+      if (sql.includes('UPDATE "MultiCamClip" SET "status"=\'uploaded\'')) { clips.find((c) => c.id === p[0]).status = "uploaded"; return { rows: [] }; }
+      if (sql.includes('UPDATE "MultiCamClip" SET "status"=\'aborted\'')) { clips.find((c) => c.id === p[0]).status = "aborted"; return { rows: [] }; }
+      if (sql.includes('UPDATE "MultiCamClip" SET "hidden"=$3')) { const c = clips.find((x) => x.id === p[0]); if (c) c.hidden = p[2]; return { rows: c ? [{ id: c.id }] : [] }; }
+      if (sql.includes('UPDATE "MultiCamClip" SET "hidden"=true WHERE "appUser"=$1')) { clips.filter((c) => c.appUser === p[0]).forEach((c) => (c.hidden = true)); return { rows: [] }; }
+      if (sql.includes('JOIN "MultiCamSong" g ON g."id"=c."songId"')) return { rows: clips.filter((c) => c.appUser === p[1] && c.status !== "aborted").map((c) => ({ ...c, songTitle: songs.find((s) => s.id === c.songId).title })) };
+      if (sql.includes('FROM "MultiCamClip"')) return { rows: clips.filter((c) => c.status !== "aborted") };
+      return { rows: [] };
+    },
+    async end() {}
+  };
+  const signed = [];
+  const s3 = { async send(cmd) { if (cmd.constructor.name === "HeadObjectCommand") { const c = clips.find((x) => x.s3Key === cmd.input.Key); return { ContentLength: c?.sizeBytes }; } return {}; } };
+  const deps = { s3, bucket: "test-bucket", now: () => NOW, presign: async (_c, cmd, opts) => { signed.push({ cmd: cmd.constructor.name, input: cmd.input, opts }); return "https://s3.example/put?" + cmd.input.Key; } };
+  const call = (body) => handleMultiCam({ brand: "stashbox", appUser: USER, ...body }, async () => client, json, deps);
+  return { call, session, songs, clips, blocked, signed };
+}
+
+test("app ops need a signed-in app user", async () => {
+  const w = appWorld();
+  assert.equal((await w.call({ op: "app-shows", appUser: undefined })).status, 401);
+  assert.equal((await w.call({ op: "app-shows", appUser: "bad user" })).status, 401);
+  assert.equal((await w.call({ op: "app-shows" })).status, 200);
+});
+
+test("the app lists public shows and joins them by id, or any session by its QR code", async () => {
+  const w = appWorld();
+  const shows = await w.call({ op: "app-shows" });
+  assert.equal(shows.body.shows[0].title, "Stashbox Does Dylan");
+  assert.equal(shows.body.shows[0].code, undefined, "the list never hands out session codes");
+  const joined = await w.call({ op: "app-session", sessionId: w.session.id });
+  assert.equal(joined.status, 200);
+  assert.deepEqual(joined.body.songs.map((s) => s.longTake), [false, true]);
+  assert.equal(joined.body.session.live, true);
+
+  w.session.public = false;
+  assert.equal((await w.call({ op: "app-session", sessionId: w.session.id })).status, 404, "a private session is not open by id");
+  assert.equal((await w.call({ op: "app-session", code: "abcde-fghjk" })).status, 200, "but the QR code still works");
+});
+
+test("after the show, a public session takes late uploads until its window closes", async () => {
+  const w = appWorld({ session: { status: "closed", uploadsUntil: "2026-11-20T00:00:00Z" } });
+  const joined = await w.call({ op: "app-session", sessionId: w.session.id });
+  assert.equal(joined.status, 200);
+  assert.deepEqual([joined.body.session.live, joined.body.session.late], [false, true]);
+  const up = await w.call({ op: "app-start-upload", sessionId: w.session.id, songId: w.songs[0].id, contributor: "Sam", angle: "Crowd", filename: "IMG_9.MOV", size: 1000, contentType: "video/quicktime", recordedLive: true });
+  assert.equal(up.status, 200);
+  assert.equal(w.clips[0].recordedLive, false, "only a clip filmed while the show is on counts as live");
+
+  w.session.uploadsUntil = "2026-11-08T00:00:00Z";
+  assert.equal((await w.call({ op: "app-session", sessionId: w.session.id })).status, 410);
+});
+
+test("host Start song cues every phone; Stop clears it", async () => {
+  const w = appWorld();
+  const host = (body) => w.call({ appUser: undefined, sessionId: w.session.id, requestedBy: "dean@example.com", ...body });
+  assert.equal((await host({ op: "start-song", songId: w.songs[1].id })).status, 400, "the long-take bucket is not a song to start");
+  const started = await host({ op: "start-song", songId: w.songs[0].id, countdown: 5 });
+  assert.equal(started.status, 200);
+  assert.equal(started.body.session.live.songId, w.songs[0].id);
+
+  const live = await w.call({ op: "app-live", sessionId: w.session.id });
+  assert.equal(live.body.cue.songTitle, "Simple Twist");
+  assert.equal(Date.parse(live.body.cue.startAt) - Date.parse(live.body.serverTime), 5000, "phones count down to a server-time start");
+
+  await host({ op: "stop-song" });
+  assert.equal((await w.call({ op: "app-live", sessionId: w.session.id })).body.cue, null);
+  w.session.status = "closed";
+  assert.equal((await host({ op: "start-song", songId: w.songs[0].id })).status, 409);
+});
+
+test("an app upload is one signed PUT, owned by its user, checked on complete", async () => {
+  const w = appWorld();
+  const base = { sessionId: w.session.id, songId: w.songs[0].id, contributor: "Sam", angle: "Crowd" };
+  assert.equal((await w.call({ op: "app-start-upload", ...base, filename: "board.wav", size: 10 })).status, 400, "video only from the app");
+  assert.equal((await w.call({ op: "app-start-upload", ...base, filename: "a.mov", size: MAX_APP_CLIP_BYTES + 1 })).status, 400);
+
+  const up = await w.call({ op: "app-start-upload", ...base, filename: "IMG_1.MOV", size: 2048, contentType: "video/quicktime", recordedLive: true });
+  assert.equal(up.status, 200);
+  assert.equal(up.body.method, "PUT");
+  assert.deepEqual(up.body.headers, { "Content-Type": "video/quicktime" });
+  assert.equal(w.signed[0].cmd, "PutObjectCommand");
+  assert.ok(w.signed[0].opts.signableHeaders.has("content-type"));
+  assert.match(w.clips[0].s3Key, /^multicam\/stashbox\/261108-studio-one-5e551011\/simple-twist\/261108_studio-one_simple-twist_sam_crowd_[0-9a-f]{6}\.mov$/);
+  assert.equal(w.clips[0].recordedLive, true);
+
+  assert.equal((await w.call({ op: "app-complete-upload", sessionId: w.session.id, clipId: up.body.clipId, appUser: OTHER })).status, 404, "someone else's clip");
+  const retry = await w.call({ op: "app-retry-upload", sessionId: w.session.id, clipId: up.body.clipId });
+  assert.equal(retry.status, 200);
+  assert.equal(retry.body.url, up.body.url);
+  const done = await w.call({ op: "app-complete-upload", sessionId: w.session.id, clipId: up.body.clipId });
+  assert.equal(done.body.status, "uploaded");
+  assert.equal((await w.call({ op: "app-retry-upload", sessionId: w.session.id, clipId: up.body.clipId })).status, 409);
+
+  const mine = await w.call({ op: "app-my-clips", sessionId: w.session.id });
+  assert.deepEqual(mine.body.clips.map((c) => [c.songTitle, c.status]), [["Simple Twist", "uploaded"]]);
+  assert.equal((await w.call({ op: "app-my-clips", sessionId: w.session.id, appUser: OTHER })).body.clips.length, 0, "nobody sees anyone else's clips");
+});
+
+test("host hides a clip or blocks its account; a blocked account can't upload and leaves every edit", async () => {
+  const w = appWorld();
+  const up = await w.call({ op: "app-start-upload", sessionId: w.session.id, songId: w.songs[0].id, contributor: "Spam", angle: "Crowd", filename: "x.mp4", size: 10 });
+  const host = (body) => w.call({ appUser: undefined, sessionId: w.session.id, ...body });
+  const hidden = await host({ op: "hide-clip", clipId: up.body.clipId });
+  assert.equal(hidden.body.songs[0].clips[0].hidden, true);
+  assert.equal(hidden.body.songs[0].clips[0].source, "app");
+  await host({ op: "hide-clip", clipId: up.body.clipId, hidden: false });
+  assert.equal(w.clips[0].hidden, false);
+
+  const blocked = await host({ op: "block-user", clipId: up.body.clipId });
+  assert.equal(blocked.status, 200);
+  assert.equal(blocked.body.songs[0].clips[0].blocked, true);
+  assert.equal(w.clips[0].hidden, true);
+  const again = await w.call({ op: "app-start-upload", sessionId: w.session.id, songId: w.songs[0].id, contributor: "Spam", angle: "Crowd", filename: "y.mp4", size: 10 });
+  assert.equal(again.status, 403);
+  assert.equal((await w.call({ op: "app-live", sessionId: w.session.id })).status, 200, "blocked users can still look");
+  await host({ op: "unblock-user", clipId: up.body.clipId });
+  assert.equal(w.blocked.size, 0);
+});
+
+test("host: making a session public opens late uploads after the show", async () => {
+  const w = appWorld({ session: { public: false } });
+  const host = (body) => w.call({ appUser: undefined, sessionId: w.session.id, ...body });
+  assert.equal((await host({ op: "set-public", public: true, lateDays: 99 })).status, 400);
+  const r = await host({ op: "set-public", public: true, lateDays: 7 });
+  assert.equal(r.body.session.public, true);
+  assert.equal(new Date(w.session.uploadsUntil).toISOString(), "2026-11-16T02:00:00.000Z", "7 days after the live window ends");
+  await host({ op: "set-public", public: false });
+  assert.equal(w.session.uploadsUntil, null);
 });
