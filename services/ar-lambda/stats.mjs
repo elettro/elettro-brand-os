@@ -21,6 +21,12 @@ const DAYS = 30;
 
 export const dayKey = (d) => d.toISOString().slice(0, 10);
 
+/** A marker's picture for the wall: the first action's artwork (a Radio song's cover, in colour), else the tracking image. */
+export function thumbOf(tr) {
+  for (const a of (tr && tr.actions) || []) if (a && typeof a.artwork === "string" && /^https:/i.test(a.artwork)) return a.artwork;
+  return (tr && tr.target && tr.target.json && tr.target.json.imagePath) || null;
+}
+
 export function createStats({ store, files, now = () => new Date() }) {
   const cache = new Map(); // brand -> { at, markers: Map(id -> name) }
 
@@ -42,22 +48,35 @@ export function createStats({ store, files, now = () => new Date() }) {
   }
 
   let registryCache = null;
-  /** Every marker on the master scanner's list: brand, id, name and a small picture. Cached for 10 minutes. */
+  /**
+   * Every marker on the master scanner's list: brand, id, name and a small picture (a song's own artwork in colour when it has
+   * one, else the cover's tracking image). Each listed brand's named scanner first, then its other scanner QRs, so a stale
+   * name in domains.json (e.g. a renamed QR) does not drop a brand's covers from the wall. Cached for 10 minutes.
+   */
   async function registry() {
     if (registryCache && Date.now() - registryCache.at < CACHE_MS) return registryCache.list;
-    const list = [], seen = new Set(); // same artwork on two brands: the first one on the list wins, as in the scanner
+    const list = [], seen = new Set(), ids = new Set(); // same artwork on two brands: the first one on the list wins, as in the scanner
     const dom = await files.getJson("domains.json");
+    const order = [];
     for (const ref of (dom && dom._scan) || []) {
       const [b, q = ""] = String(ref).split("/");
+      if (!order.some((o) => o.b === b)) order.push({ b, qs: [] });
+      order.find((o) => o.b === b).qs.push(q);
+    }
+    for (const { b, qs } of order) {
       const bm = await files.getJson(`${b}/manifest.json`);
-      const entry = bm && bm.qrs && bm.qrs[q];
-      if (!entry || entry.mode !== "scanner" || !entry.set) continue;
-      const sm = await files.getJson(`${b}/sets/${entry.set}/manifest.json`);
-      for (const tr of (sm && sm.triggers) || []) {
-        const key = tr.target && tr.target.name;
-        if (key && seen.has(key)) continue;
-        if (key) seen.add(key);
-        list.push({ brand: b, id: tr.id, name: tr.name || tr.id, thumb: (tr.target && tr.target.json && tr.target.json.imagePath) || null });
+      const all = Object.keys((bm && bm.qrs) || {});
+      for (const q of [...qs, ...all.filter((x) => !qs.includes(x))]) {
+        const entry = bm && bm.qrs && bm.qrs[q];
+        if (!entry || entry.mode !== "scanner" || !entry.set) continue;
+        const sm = await files.getJson(`${b}/sets/${entry.set}/manifest.json`);
+        for (const tr of (sm && sm.triggers) || []) {
+          const key = tr.target && tr.target.name;
+          if ((key && seen.has(key)) || ids.has(b + "#" + tr.id)) continue;
+          if (key) seen.add(key);
+          ids.add(b + "#" + tr.id);
+          list.push({ brand: b, id: tr.id, name: tr.name || tr.id, thumb: thumbOf(tr) });
+        }
       }
     }
     registryCache = { at: Date.now(), list };
