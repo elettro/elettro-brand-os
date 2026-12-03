@@ -39,12 +39,17 @@ async function getJson(url) {
 
 const xrReady = new Promise((resolve) => (window.XR8 ? resolve() : window.addEventListener("xrloaded", () => resolve())));
 
+function appMode() { return String(new URLSearchParams(location.search).get("app") || "").toLowerCase(); }
+
 async function main() {
   // /domains.json says which brand owns which address (ar.elettro.com is shared; ar.stashbox.com belongs to Stashbox).
   let domains = {};
   try { domains = await getJson("/domains.json"); } catch {}
   arHosts = new Set(Object.keys(domains).filter((k) => !k.startsWith("_")).map((k) => k.toLowerCase()));
-  const { brand, slug, scan, all } = resolveRoute(location.hostname, location.pathname, domains);
+  const route = resolveRoute(location.hostname, location.pathname, domains);
+  // Inside the Stashbox app the scanner looks for Stashbox covers only: fewer covers to compare, so the first match comes sooner.
+  if (appMode() === "stashbox" && route.brand === "stashbox" && !route.all) delete route.scan;
+  const { brand, slug, scan, all } = route;
   statsApi = typeof domains._api === "string" ? domains._api.replace(/\/$/, "") : "";
   routeBrand = brand;
   if (!brand) return say("Elettro AR", "Scan an AR code to start.");
@@ -132,7 +137,7 @@ const GROUP_SIZE = Math.max(1, Number(QS.get("group")) || 5);
 const ROTATE = QS.get("rotate") === "1"; // off by default: the engine holds every marker at once (tested with 23), grouping is only an option
 const QS_NOSTATS = QS.get("nostats") === "1";
 // ?app=stashbox: opened from the Stashbox Radio app, so Listen plays the song in the app instead of the Radio web page.
-const QS_APP = String(QS.get("app") || "").toLowerCase();
+const QS_APP = appMode();
 const DWELL_MS = 1500;
 const scanGroups = (triggers) => (ROTATE ? chunk(triggers, GROUP_SIZE) : [triggers]);
 
@@ -148,9 +153,34 @@ async function prepareScanner(brand, set) {
   start.hidden = false;
   start.onclick = () => {
     dbg("start tapped");
+    unlockSongAudio();
     start.hidden = true; $("splash").hidden = true;
     try { startScene(set); dbg("scene added"); } catch (err) { dbg("startScene failed: " + err.message, true); }
   };
+}
+
+// One audio player for every song. iOS lets a page play sound only from a player first started by a tap, so the Start
+// tap starts it on a moment of silence; after that each scanned song plays with sound on.
+const songAudio = Object.assign(document.createElement("audio"), { loop: true, preload: "none" });
+songAudio.setAttribute("playsinline", "");
+function unlockSongAudio() {
+  try {
+    if (!songAudio.isConnected) document.body.append(songAudio);
+    songAudio.src = silentWav(); songAudio.dataset.src = "";
+    const p = songAudio.play(); if (p && p.then) p.then(() => { if (!songAudio.dataset.src) songAudio.pause(); }, () => {});
+  } catch {}
+}
+function silentWav() {
+  const n = 800, buf = new ArrayBuffer(44 + n), v = new DataView(buf), w = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  w(0, "RIFF"); v.setUint32(4, 36 + n, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, "data"); v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+  return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+}
+function shuffleList(list) {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
 }
 
 function startScene(set) {
@@ -271,21 +301,56 @@ function startScene(set) {
   function songPart(trigger, action, root) {
     const img = Object.assign(new Image(), { id: `s-${trigger.id}`, src: action.artwork, crossOrigin: "anonymous", className: "gal" });
     document.body.append(img);
-    const audio = Object.assign(document.createElement("audio"), { src: action.audio || "", loop: true, muted: true, preload: "none" });
-    audio.setAttribute("playsinline", "");
-    document.body.append(audio);
     const plane = el("a-entity", { visible: "false", geometry: "primitive: plane; width: 1; height: 1", material: `shader: flat; src: #${img.id}` });
     plane.object3D.position.z = 0.01;
     root.append(plane);
+    // The song's VEC clips (the videos stashbox.com/radio plays over it), one after another in a shuffled order, muted: the
+    // sound is the song itself. The artwork shows until the first clip plays, and stays if none can play.
+    const clips = shuffleList(Array.isArray(action.clips) ? action.clips : []);
+    let video = null, ci = 0, failures = 0, on = false;
+    if (clips.length) {
+      video = Object.assign(document.createElement("video"), { id: `sv-${trigger.id}`, muted: true, playsInline: true, preload: "auto", loop: clips.length === 1 });
+      video.setAttribute("webkit-playsinline", ""); video.crossOrigin = "anonymous";
+      document.body.append(video);
+      const next = () => { if (failures >= clips.length) return; ci = (ci + 1) % clips.length; video.src = clips[ci]; if (on) video.play().catch(() => {}); };
+      video.addEventListener("ended", next);
+      video.addEventListener("error", () => { failures++; dbg(trigger.id + " clip failed " + (video.error && video.error.code)); if (failures >= clips.length) showArt(); else next(); });
+      video.addEventListener("playing", () => {
+        failures = 0;
+        const aspect = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 1;
+        const p = planeFor("crop", aspect, 1);
+        plane.setAttribute("material", `shader: flat; src: #${video.id}; repeat: ${p.repeat[0]} ${p.repeat[1]}; offset: ${p.offset[0]} ${p.offset[1]}`);
+      });
+      video.src = clips[0];
+    }
+    const showArt = () => plane.setAttribute("material", `shader: flat; src: #${img.id}; repeat: 1 1; offset: 0 0`);
     return {
-      audio: action.audio ? audio : null,
+      audio: action.audio ? songAudio : null,
       start(exp) {
+        on = true;
         if (exp.mode === "ar") plane.setAttribute("visible", "true");
-        if (action.audio) audio.play().catch((err) => dbg("song play refused: " + err.message)); // muted, so most phones allow it; Sound on retries on a tap
+        if (video) video.play().catch((err) => dbg("clip play refused: " + err.message));
+        if (!action.audio) return;
+        // Sound on from the start. The shared player was unlocked by the Start tap; if the phone still refuses sound,
+        // it plays muted and the Sound on button is there.
+        if (songAudio.dataset.src !== action.audio) { songAudio.src = action.audio; songAudio.dataset.src = action.audio; }
+        songAudio.muted = false;
+        renderBar(exp); // the Sound button shows "Mute" now
+        songAudio.play().catch((err) => {
+          dbg("song play with sound refused: " + err.message);
+          songAudio.muted = true;
+          songAudio.play().catch(() => {}).finally(() => { if (active === exp) renderBar(exp); });
+        });
       },
-      pin() { plane.setAttribute("visible", "false"); img.classList.add("pinned"); },
-      unpin() { img.classList.remove("pinned"); plane.setAttribute("visible", "true"); },
-      stop() { audio.pause(); img.classList.remove("pinned"); plane.setAttribute("visible", "false"); }
+      pin() { plane.setAttribute("visible", "false"); (video && !video.paused ? video : img).classList.add("pinned"); },
+      unpin() { img.classList.remove("pinned"); if (video) video.classList.remove("pinned"); plane.setAttribute("visible", "true"); },
+      stop() {
+        on = false;
+        if (video) video.pause();
+        if (songAudio.dataset.src === action.audio) songAudio.pause();
+        img.classList.remove("pinned"); if (video) video.classList.remove("pinned");
+        plane.setAttribute("visible", "false");
+      }
     };
   }
 

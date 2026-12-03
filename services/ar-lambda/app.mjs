@@ -248,7 +248,7 @@ export function createApp({ store, files, cdn, config, compile = defaultCompile,
 
   const radio = createRadioSync({
     store, files, compile, load, publishSet, republishIndex, now,
-    ...(fetchImpl ? { fetchImpl } : {}), ...(config.radioSongsUrl ? { catalogUrl: config.radioSongsUrl } : {}), ...(config.clock ? { clock: config.clock } : {})
+    ...(fetchImpl ? { fetchImpl } : {}), ...(config.radioSongsUrl ? { catalogUrl: config.radioSongsUrl } : {}), ...(config.radioVecApi !== undefined ? { vecApi: config.radioVecApi } : {}), ...(config.clock ? { clock: config.clock } : {})
   });
 
   async function handle(event) {
