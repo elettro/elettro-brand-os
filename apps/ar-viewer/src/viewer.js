@@ -1,4 +1,4 @@
-import { parsePath, localizeUrls, resolveRoute, mergeSets, resolveEntry, planeFor, sortActions, galleryIndex, withUtm, targetData, chunk, savings, eventRef, nearestToCentre, rememberSong, listenUrl, withSongTime, APP_SONG_LINK } from "/viewer/logic.js";
+import { parsePath, localizeUrls, resolveRoute, mergeSets, resolveEntry, planeFor, sortActions, galleryIndex, withUtm, targetData, chunk, savings, eventRef, nearestToCentre, rememberSong, forgetSong, swipeRemoves, listenUrl, withSongTime, APP_SONG_LINK } from "/viewer/logic.js";
 import { renderForm, renderCalculator, renderScratch } from "/viewer/sheet.js";
 
 const $ = (id) => document.getElementById(id);
@@ -107,6 +107,35 @@ function rememberScan(song, brand) {
   const list = rememberSong(scannedList(), { key, title: song.title || song.name, artist: song.artist || "", artwork: song.artwork, listen: song.listen, buy: song.buy, at: Date.now() });
   try { localStorage.setItem(SCANNED_KEY, JSON.stringify(list)); } catch {}
   showScannedButton();
+}
+function forgetScan(key) {
+  try { localStorage.setItem(SCANNED_KEY, JSON.stringify(forgetSong(scannedList(), key))); } catch {}
+  showScannedButton();
+}
+// Swipe a playlist row to the left to take it off the list. A drag never also opens the song.
+function swipeToRemove(row, key, onEmpty) {
+  let x0 = 0, y0 = 0, dx = 0, dy = 0, dragging = false, moved = false;
+  row.addEventListener("touchstart", (e) => {
+    const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; dx = dy = 0; dragging = true; moved = false;
+    row.style.transition = "none";
+  }, { passive: true });
+  row.addEventListener("touchmove", (e) => {
+    if (!dragging) return;
+    const t = e.touches[0]; dx = t.clientX - x0; dy = t.clientY - y0;
+    if (!moved && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) moved = true;
+    if (moved) { e.preventDefault(); row.style.transform = `translateX(${Math.min(0, dx)}px)`; row.classList.toggle("removing", dx < -40); }
+  }, { passive: false });
+  const end = () => {
+    if (!dragging) return; dragging = false;
+    row.style.transition = "";
+    if (moved && swipeRemoves(dx, dy, row.offsetWidth)) {
+      row.style.transform = "translateX(-110%)"; row.style.opacity = "0";
+      setTimeout(() => { row.remove(); forgetScan(key); if (!scannedList().length) onEmpty(); }, 220);
+    } else { row.style.transform = ""; row.classList.remove("removing"); }
+  };
+  row.addEventListener("touchend", end);
+  row.addEventListener("touchcancel", end);
+  row.addEventListener("click", (e) => { if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; } }, true);
 }
 function showScannedButton() {
   const b = $("mine"); if (!b) return;
@@ -324,6 +353,22 @@ function startScene(set) {
       video.src = clips[0];
     }
     const showArt = () => plane.setAttribute("material", `shader: flat; src: #${img.id}; repeat: 1 1; offset: 0 0`);
+    // Off the cover (pinned): a 9:16 card on the screen plays the same clips, cropped to fill it, over the artwork, while the
+    // song keeps playing. It is a plain on-screen video (no WebGL texture), so it does not depend on the clip host allowing
+    // cross-origin reads. The artwork shows until a clip plays, so the card is never an empty black box.
+    const card = el("div", { class: "songcard" });
+    if (action.artwork) card.style.backgroundImage = `url(${JSON.stringify(String(action.artwork))})`;
+    let cv = null, cardFails = 0;
+    if (clips.length) {
+      cv = Object.assign(document.createElement("video"), { muted: true, playsInline: true, preload: "auto", className: "plain", loop: clips.length === 1 });
+      cv.setAttribute("webkit-playsinline", "");
+      const cnext = () => { if (cardFails >= clips.length) return; ci = (ci + 1) % clips.length; cv.src = clips[ci]; cv.play().catch(() => {}); };
+      cv.addEventListener("ended", cnext);
+      cv.addEventListener("playing", () => { cardFails = 0; cv.classList.add("on"); });
+      cv.addEventListener("error", () => { cardFails++; dbg(trigger.id + " card clip failed " + (cv.error && cv.error.code)); cv.classList.remove("on"); cnext(); });
+      card.append(cv);
+    }
+    document.body.append(card);
     return {
       audio: action.audio ? songAudio : null,
       start(exp) {
@@ -342,11 +387,22 @@ function startScene(set) {
           songAudio.play().catch(() => {}).finally(() => { if (active === exp) renderBar(exp); });
         });
       },
-      pin() { plane.setAttribute("visible", "false"); (video && !video.paused ? video : img).classList.add("pinned"); },
-      unpin() { img.classList.remove("pinned"); if (video) video.classList.remove("pinned"); plane.setAttribute("visible", "true"); },
+      pin() {
+        plane.setAttribute("visible", "false");
+        card.classList.add("pinned");
+        if (video) video.pause();
+        if (cv) { cardFails = 0; if (!cv.src || cv.src !== clips[ci]) cv.src = clips[ci]; cv.play().catch((err) => dbg("card clip play refused: " + err.message)); }
+      },
+      unpin() {
+        card.classList.remove("pinned");
+        if (cv) cv.pause();
+        plane.setAttribute("visible", "true");
+        if (video && on) video.play().catch(() => {});
+      },
       stop() {
         on = false;
         if (video) video.pause();
+        card.classList.remove("pinned"); if (cv) cv.pause();
         if (songAudio.dataset.src === action.audio) songAudio.pause();
         img.classList.remove("pinned"); if (video) video.classList.remove("pinned");
         plane.setAttribute("visible", "false");
@@ -597,7 +653,7 @@ function startScene(set) {
     sheet.style.removeProperty("--accent");
     sheet.replaceChildren();
     const h = el("h2"); h.textContent = "My scanned playlist"; sheet.append(h);
-    const sub = el("p", { class: "sub" }); sub.textContent = (QS_APP === "stashbox" ? "Tap a song to play it in the app." : "Tap a song to play it on Stashbox Radio.") + " Saved on this phone only."; sheet.append(sub);
+    const sub = el("p", { class: "sub" }); sub.textContent = (QS_APP === "stashbox" ? "Tap a song to play it in the app." : "Tap a song to play it on Stashbox Radio.") + " Swipe a song left to remove it. Saved on this phone only."; sheet.append(sub);
     for (const it of scannedList()) {
       const url = it.listen ? listenUrl(it.listen, QS_APP) : withUtm(it.buy || "#");
       const a = el("a", { class: "item product", href: url, ...(/^https?:/i.test(url) ? { target: "_blank", rel: "noopener" } : {}) });
@@ -607,6 +663,7 @@ function startScene(set) {
       const go = el("span", { class: "go" }); go.textContent = it.listen ? "Play" : "Buy";
       a.append(th, tx, go);
       sheet.append(a);
+      swipeToRemove(a, it.key, hideScanned);
     }
     sheet.classList.add("open");
     scannedOpen = true;

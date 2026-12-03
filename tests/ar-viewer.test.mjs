@@ -158,7 +158,7 @@ test("localizeUrls points known AR hosts at the visitor's own address and leaves
   assert.equal(set.qrs.covers.manifest.startsWith("https://ar.elettro.com"), true, "input is not mutated");
 });
 
-import { songButtons, nearestToCentre, rememberSong } from "../apps/ar-viewer/src/logic.js";
+import { songButtons, nearestToCentre, rememberSong, forgetSong, swipeRemoves } from "../apps/ar-viewer/src/logic.js";
 test("a Radio song gives Listen and Buy buttons before any hand-added link", () => {
   const song = { type: "song", listen: "https://stashbox.com/radio/?song=a", buy: "https://stashbox.ai/search?q=a" };
   assert.deepEqual(songButtons(song).map((b) => b.label), ["Listen", "Buy"]);
@@ -209,4 +209,18 @@ test("Listen in the app carries on from where the scanner was", () => {
   assert.equal(withSongTime("stashboxradio://song/a?t=9", 12), "stashboxradio://song/a?t=12");
   assert.equal(withSongTime("stashboxradio://song/a", 0.4), "stashboxradio://song/a"); // just started: from the top
   assert.equal(withSongTime("https://stashbox.com/radio/?song=a", 42), "https://stashbox.com/radio/?song=a");
+});
+
+test("forgetSong takes one song off the scanned playlist", () => {
+  const list = [{ key: "a" }, { key: "b" }, null, { key: "c" }];
+  assert.deepEqual(forgetSong(list, "b").map((e) => e.key), ["a", "c"]);
+  assert.deepEqual(forgetSong(list, "zz").map((e) => e.key), ["a", "b", "c"]);
+  assert.deepEqual(forgetSong(null, "a"), []);
+});
+
+test("swipeRemoves needs a clear swipe to the left", () => {
+  assert.equal(swipeRemoves(-150, 10, 320), true);
+  assert.equal(swipeRemoves(-60, 0, 320), false);   // too short
+  assert.equal(swipeRemoves(150, 0, 320), false);   // right, not left
+  assert.equal(swipeRemoves(-150, 140, 320), false); // mostly a scroll
 });
