@@ -158,7 +158,7 @@ test("localizeUrls points known AR hosts at the visitor's own address and leaves
   assert.equal(set.qrs.covers.manifest.startsWith("https://ar.elettro.com"), true, "input is not mutated");
 });
 
-import { songButtons, nearestToCentre, rememberSong, forgetSong, swipeRemoves, sameOriginClip } from "../apps/ar-viewer/src/logic.js";
+import { songButtons, nearestToCentre, rememberSong, forgetSong, swipeSettle, SWIPE_OPEN_PX, sameOriginClip } from "../apps/ar-viewer/src/logic.js";
 test("a Radio song gives Listen and Buy buttons before any hand-added link", () => {
   const song = { type: "song", listen: "https://stashbox.com/radio/?song=a", buy: "https://stashbox.ai/search?q=a" };
   assert.deepEqual(songButtons(song).map((b) => b.label), ["Listen", "Buy"]);
@@ -218,11 +218,13 @@ test("forgetSong takes one song off the scanned playlist", () => {
   assert.deepEqual(forgetSong(null, "a"), []);
 });
 
-test("swipeRemoves needs a clear swipe to the left", () => {
-  assert.equal(swipeRemoves(-150, 10, 320), true);
-  assert.equal(swipeRemoves(-60, 0, 320), false);   // too short
-  assert.equal(swipeRemoves(150, 0, 320), false);   // right, not left
-  assert.equal(swipeRemoves(-150, 140, 320), false); // mostly a scroll
+test("swipeSettle: a short swipe left opens the trash button, a long one deletes, a swipe back closes", () => {
+  assert.equal(swipeSettle(-60, 320), "open");
+  assert.equal(swipeSettle(-20, 320), "closed");
+  assert.equal(swipeSettle(-220, 320), "delete");
+  assert.equal(swipeSettle(60, 320, true), "closed"); // open row swiped back right
+  assert.equal(swipeSettle(-10, 320, true), "open");
+  assert.equal(SWIPE_OPEN_PX, 84);
 });
 
 test("sameOriginClip moves Radio clips onto the AR host, leaves everything else alone", () => {

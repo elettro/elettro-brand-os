@@ -248,8 +248,17 @@ export function forgetSong(list, key) {
   return prev.filter((e) => e.key !== key);
 }
 
-// A finished sideways drag on a playlist row: remove it when it went left far enough and clearly sideways.
-export function swipeRemoves(dx, dy, width) {
-  const need = Math.max(70, (width || 0) * 0.35);
-  return dx <= -need && Math.abs(dx) > Math.abs(dy) * 1.5;
+// Width of the red trash button a playlist row slides open to show (iPhone Messages style).
+export const SWIPE_OPEN_PX = 84;
+
+/**
+ * Where a playlist row settles after a sideways drag: "open" (the trash button shows), "closed", or "delete" (a long
+ * swipe all the way across deletes at once, like Messages). dx is the drag from where the row started (open rows start
+ * at -SWIPE_OPEN_PX).
+ */
+export function swipeSettle(dx, width, wasOpen = false) {
+  const x = (wasOpen ? -SWIPE_OPEN_PX : 0) + dx;
+  if (width > 0 && x <= -width * 0.6) return "delete";
+  if (x <= -SWIPE_OPEN_PX / 2) return "open";
+  return "closed";
 }
