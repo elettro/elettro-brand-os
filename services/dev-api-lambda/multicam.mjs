@@ -132,7 +132,7 @@ export function validParts(parts, partCount) {
 // "Make it" carries a style prompt and the outputs to render (Dean, 2026-11-02). The prompt is free text for the
 // editor (Claude today, the Phase 3 worker later); the outputs are a fixed menu so the worker can plan the render.
 export const MAX_STYLE_CHARS = 1000;
-export const MAX_SHORTS = 5;
+export const MAX_SHORTS = 20;
 export const QUALITIES = ["1080p", "1080p+4k", "4k"];
 export const DEFAULT_OUTPUTS = { full: true, shorts: 3, stills: true, quality: "1080p" };
 
