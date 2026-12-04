@@ -26,6 +26,24 @@ export const RADIO_SET = { slug: "radio", name: "Stashbox Radio" };
 export const FEATURED_SET = { slug: "radio-new", name: "Stashbox Radio: newest songs", size: 10 };
 export const RADIO_QR = { slug: "radio", name: "Stashbox Radio scanner" };
 const MAX_ARTWORK_BYTES = v.LIMITS.imageBytes;
+// Radio keeps a 320 kbps MP3 next to each WAV master (the app and stashbox.com/radio play it). The WAV is ~50 MB and
+// 1.4 Mbps, so on a phone the song started seconds after the scan; the MP3 starts in well under a second.
+export const RADIO_STREAM_HOSTS = ["d1ufj7xan6uxy0.cloudfront.net"];
+
+/** Where the song's MP3 may be: the catalog's own stream address first, then `<master>.stream320.mp3` on the master's host and the stream CDN. */
+export function streamCandidates(song) {
+  const out = [];
+  if (isHttps(song.streamUrl)) out.push(song.streamUrl.trim());
+  let u;
+  try { u = new URL(song.audioUrl); } catch { return out; }
+  if (!/\.wav$/i.test(u.pathname)) return out;
+  const path = u.pathname.replace(/\.wav$/i, ".stream320.mp3");
+  for (const host of [u.host, ...RADIO_STREAM_HOSTS]) {
+    const c = `https://${host}${path}`;
+    if (!out.includes(c)) out.push(c);
+  }
+  return out;
+}
 
 const clip = (s, n) => {
   const t = String(s ?? "").trim();
@@ -53,6 +71,7 @@ export function radioSongs(catalog) {
       artist: clip(s.artist || "", 120),
       artworkUrl: artworkUrl.trim(),
       audioUrl: isHttps(s.audio_url) ? s.audio_url.trim() : undefined,
+      streamUrl: isHttps(s.audio_stream_url) && (!s.audio_transcode_status || String(s.audio_transcode_status).toLowerCase() === "ready") ? s.audio_stream_url.trim() : undefined,
       buyUrl: isHttps(s.shop_url) ? s.shop_url.trim() : undefined,
       createdAt: typeof s.created_at === "string" ? s.created_at : ""
     });
@@ -166,6 +185,17 @@ export function createRadioSync({ store, files, compile, load, publishSet, repub
     return res.json();
   }
 
+  /** The first stream candidate that answers 200 (HEAD), else null. */
+  async function songStream(song) {
+    for (const url of streamCandidates(song)) {
+      try {
+        const res = await fetchImpl(url, { method: "HEAD", signal: AbortSignal.timeout(5000) });
+        if (res.ok) return url;
+      } catch {}
+    }
+    return null;
+  }
+
   async function download(url) {
     const res = await fetchImpl(url, { signal: AbortSignal.timeout(20000) });
     if (!res.ok) throw new Error(`artwork download answered ${res.status}`);
@@ -249,13 +279,17 @@ export function createRadioSync({ store, files, compile, load, publishSet, repub
     const actionById = new Map(d.actions.map((a) => [a.id, a]));
     let changed = false;
 
-    // VEC clips for every song, a few songs at a time (folders are shared, so each folder is read once per run).
-    const folderCache = new Map(), clipsByKey = new Map();
+    // VEC clips and the light MP3 for every song, a few songs at a time (folders are shared, so each folder is read once
+    // per run). A run that is short on time keeps the clips and audio address each song already had.
+    const folderCache = new Map(), clipsByKey = new Map(), streamByKey = new Map();
     for (let i = 0; i < songs.length; i += 8) {
-      if (clock() - started > budgetMs / 2) break; // a short run keeps the clips it already has
+      if (clock() - started > budgetMs / 2) break;
       const batch = songs.slice(i, i + 8);
-      const got = await Promise.all(batch.map((s) => songClips(s.songKey, folderCache)));
-      batch.forEach((s, j) => { if (got[j]) clipsByKey.set(s.songKey, got[j]); });
+      const [got, streams] = await Promise.all([
+        Promise.all(batch.map((s) => songClips(s.songKey, folderCache))),
+        Promise.all(batch.map((s) => songStream(s)))
+      ]);
+      batch.forEach((s, j) => { if (got[j]) clipsByKey.set(s.songKey, got[j]); streamByKey.set(s.songKey, streams[j]); });
     }
 
     for (const song of songs) {
@@ -277,7 +311,8 @@ export function createRadioSync({ store, files, compile, load, publishSet, repub
       // The song action follows the Radio's title, artist, audio and shop link.
       const actionId = t.source.actionId;
       const have = actionById.get(actionId);
-      const want = songAction({ ...song, clips: clipsByKey.has(song.songKey) ? clipsByKey.get(song.songKey) : have?.clips }, t.imageKey);
+      const audioUrl = streamByKey.has(song.songKey) ? streamByKey.get(song.songKey) || song.audioUrl : have?.audioUrl || song.audioUrl;
+      const want = songAction({ ...song, audioUrl, clips: clipsByKey.has(song.songKey) ? clipsByKey.get(song.songKey) : have?.clips }, t.imageKey);
       if (!have || !sameAction(have, want)) {
         const stamp = now().toISOString();
         await store.put(brand, `ACTION#${actionId}`, { ...(have || {}), ...want, id: actionId, managed: "radio", createdAt: have?.createdAt || stamp, updatedAt: stamp });
