@@ -235,3 +235,19 @@ test("sameOriginClip moves Radio clips onto the AR host, leaves everything else 
   assert.equal(sameOriginClip(clip, "http://localhost:8080"), clip); // local testing keeps the CDN address
   assert.equal(sameOriginClip("not a url", "https://ar.stashbox.com"), "not a url");
 });
+
+import { scanHint, SCAN_HINT_MAX } from "../apps/ar-viewer/src/logic.js";
+
+test("scan hint shows 5 times, then never; never again after its X", () => {
+  let saved = null;
+  const shows = [];
+  for (let i = 0; i < 7; i++) {
+    const r = scanHint(saved);
+    shows.push(r.show);
+    saved = JSON.stringify(r.save);
+  }
+  assert.equal(SCAN_HINT_MAX, 5);
+  assert.deepEqual(shows, [true, true, true, true, true, false, false]);
+  assert.equal(scanHint(JSON.stringify({ shown: 1, closed: true })).show, false);
+  assert.equal(scanHint("not json").show, true);
+});

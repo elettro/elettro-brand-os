@@ -1,4 +1,4 @@
-import { parsePath, localizeUrls, resolveRoute, mergeSets, resolveEntry, planeFor, sortActions, galleryIndex, withUtm, targetData, chunk, savings, eventRef, nearestToCentre, rememberSong, forgetSong, swipeSettle, SWIPE_OPEN_PX, listenUrl, withSongTime, sameOriginClip, APP_SONG_LINK } from "/viewer/logic.js";
+import { parsePath, localizeUrls, resolveRoute, mergeSets, resolveEntry, planeFor, sortActions, galleryIndex, withUtm, targetData, chunk, savings, eventRef, nearestToCentre, rememberSong, forgetSong, swipeSettle, SWIPE_OPEN_PX, scanHint, listenUrl, withSongTime, sameOriginClip, APP_SONG_LINK } from "/viewer/logic.js";
 import { renderForm, renderCalculator, renderScratch } from "/viewer/sheet.js";
 
 const $ = (id) => document.getElementById(id);
@@ -159,6 +159,23 @@ function swipeToDelete(row, key, onEmpty) {
     if (moved || isOpen) { e.preventDefault(); e.stopPropagation(); moved = false; if (isOpen) close(); }
   }, true);
 }
+// "May take a few seconds to scan" under the top buttons: faint, with an X; at most 5 times per phone, never after the X.
+const SCAN_HINT_KEY = "elettro-ar-scan-hint";
+function showScanHint() {
+  const box = $("scanhint"); if (!box) return;
+  let saved = null;
+  try { saved = localStorage.getItem(SCAN_HINT_KEY); } catch {}
+  const { show, save } = scanHint(saved);
+  if (!show) return;
+  try { localStorage.setItem(SCAN_HINT_KEY, JSON.stringify(save)); } catch {}
+  box.hidden = false;
+  box.querySelector("button").onclick = () => {
+    box.hidden = true;
+    try { localStorage.setItem(SCAN_HINT_KEY, JSON.stringify({ ...save, closed: true })); } catch {}
+  };
+}
+const hideScanHint = () => { const box = $("scanhint"); if (box) box.hidden = true; };
+
 function showScannedButton() {
   const b = $("mine"); if (!b) return;
   const n = scannedList().length;
@@ -206,6 +223,7 @@ async function prepareScanner(brand, set) {
     dbg("start tapped");
     unlockSongAudio();
     start.hidden = true; $("splash").hidden = true;
+    showScanHint();
     try { startScene(set); dbg("scene added"); } catch (err) { dbg("startScene failed: " + err.message, true); }
   };
 }
@@ -650,6 +668,7 @@ function startScene(set) {
   });
 
   function activate(trigger) {
+    hideScanHint(); // found one: the hint has done its job for this visit
     track(trigger, "scan");
     hideScanned();
     clearTimeout(pinTimer);

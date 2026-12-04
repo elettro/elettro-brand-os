@@ -262,3 +262,18 @@ export function swipeSettle(dx, width, wasOpen = false) {
   if (x <= -SWIPE_OPEN_PX / 2) return "open";
   return "closed";
 }
+
+/**
+ * The small "May take a few seconds to scan" hint on the camera screen: shown at most SCAN_HINT_MAX times per phone,
+ * never again once its X is tapped. `saved` is what localStorage holds ({ shown, closed }); returns whether to show it
+ * now and what to save.
+ */
+export const SCAN_HINT_MAX = 5;
+export function scanHint(saved) {
+  let s = {};
+  try { s = typeof saved === "string" ? JSON.parse(saved || "{}") || {} : saved || {}; } catch { s = {}; }
+  const shown = Math.max(0, Math.floor(Number(s.shown) || 0));
+  const closed = s.closed === true;
+  if (closed || shown >= SCAN_HINT_MAX) return { show: false, save: { shown, closed } };
+  return { show: true, save: { shown: shown + 1, closed } };
+}
