@@ -80,3 +80,8 @@ a.fcta[hidden] { display: none; }
 
 /* 8th Wall's "powered by" logo: its file isn't shipped, so it showed as a broken image under the camera prompt. */
 .poweredby-img { display: none !important; }
+
+/* "May take a few seconds to scan": faint and small, just under the Playlist / close buttons. */
+.scanhint { position: fixed; left: 14px; top: calc(68px + env(safe-area-inset-top)); z-index: 60; display: flex; align-items: center; gap: 2px; max-width: calc(100vw - 28px); padding: 2px 2px 2px 12px; border-radius: 999px; background: #0b0b0e80; color: #ffffffb3; font: 500 12px/1.2 system-ui, sans-serif; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.scanhint[hidden] { display: none; }
+.scanhint button { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: transparent; color: #ffffffb3; font: 400 18px/1 system-ui; }
