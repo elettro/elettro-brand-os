@@ -23,6 +23,22 @@ export type HolidayDraft = {
 };
 export type HolidayList = { ok: boolean; error?: string; brand: string; holiday: string; name: string; date: string; timeZone: string; destinations: string[]; drafts: HolidayDraft[]; choices: ReviewAsset[] };
 
+// Spotlights (services/dev-api-lambda/spotlights.mjs): one finished video promoted in rounds. Owner only.
+export const SPOTLIGHT_BRANDS = ["elettro", "deanpalermo"];
+export const SPOTLIGHTS = [
+  { key: "multicam-explainer", name: "MultiCam explainer", label: "Dec 2026", brands: ["elettro", "deanpalermo"] }
+];
+export type SpotlightDraft = {
+  id: string; round: string; day: number; destination: string; placement: string; status: "draft" | "skipped" | "approved";
+  caption: string; hashtags: string[]; captionMax: number; connected: boolean; postDate: string;
+  posts: Array<{ id: string; status: string; destination: string; accountName: string; scheduledFor: string }>;
+};
+export type SpotlightList = {
+  ok: boolean; error?: string; brand: string; spotlight: string; name: string; date: string; timeZone: string;
+  video: ReviewAsset | null; videoHint: string; link: { url: string; title: string; description: string; imageUrl: string };
+  rounds: Array<{ round: string; day: number; label: string }>; drafts: SpotlightDraft[];
+};
+
 // sendTo "draft": the video goes to the creator's TikTok drafts (video.upload) and they finish it in TikTok; absent = live Direct Post.
 export type TiktokSettings = { sendTo?: "live" | "draft"; privacyLevel: string; allowComment: boolean; allowDuet: boolean; allowStitch: boolean; yourBrand: boolean; brandedContent: boolean };
 export type TiktokCreator = {

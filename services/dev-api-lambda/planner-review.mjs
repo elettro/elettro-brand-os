@@ -15,6 +15,7 @@
  *              approved, paused and sending posts (calendar.mjs)
  *   replan-slot Calendar "Swap": a new clip and freshly written copy for one approved/paused post (calendar.mjs)
  *   holiday-list, holiday-edit, holiday-skip, holiday-swap, holiday-approve  Holidays tab drafts (holidays.mjs)
+ *   spotlight-list, spotlight-edit, spotlight-skip, spotlight-date, spotlight-approve  Spotlight drafts (spotlights.mjs)
  *   cadence     posts per week for one format (destination+placement) of a connected account
  *   slides      min/max images per carousel for one carousel format (within the network's limits)
  *   plan        start the week planner in the background (async self-invoke of plan-week)
@@ -28,6 +29,7 @@ import { brandAnalytics } from "./analytics.mjs";
 import { whyOf } from "./post-why.mjs";
 import { listChanges, decideChange, refreshChanges } from "./planner-changes.mjs";
 import { holidayList, holidayEdit, holidaySkip, holidaySwap, holidayApprove } from "./holidays.mjs";
+import { spotlightList, spotlightEdit, spotlightSkip, spotlightSetDate, spotlightApprove } from "./spotlights.mjs";
 import { timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { nextWeekStart, ymdInTimeZone, addDaysToYmd, localDateTimeToUtc } from "./planner-v2.mjs";
@@ -427,6 +429,12 @@ export async function handlePlannerReview(event, body, connectDatabase, json, de
     "holiday-skip": (c, b) => holidaySkip(c, b, body),
     "holiday-swap": (c, b) => holidaySwap(c, b, body),
     "holiday-approve": (c, b) => holidayApprove(c, b, body, deps.now),
+    // Spotlights (spotlights.mjs): one finished video promoted in rounds (native video, link posts, a reminder).
+    "spotlight-list": (c, b) => spotlightList(c, b, body, deps.now),
+    "spotlight-edit": (c, b) => spotlightEdit(c, b, body, deps.now),
+    "spotlight-skip": (c, b) => spotlightSkip(c, b, body, deps.now),
+    "spotlight-date": (c, b) => spotlightSetDate(c, b, body, deps.now),
+    "spotlight-approve": (c, b) => spotlightApprove(c, b, body, deps.now),
     // A hand-written LinkedIn text, link or poll post (linkedin-custom.mjs).
     "queue-custom": (c, b) => queueCustomPost(c, b, body, deps.now),
     cadence: (c, b) => setCadence(c, b, body),
