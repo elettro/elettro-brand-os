@@ -4,13 +4,13 @@
   "name": "im-waiting",
   "type": "PLANAR",
   "properties": {
-    "left": 128,
+    "left": 0,
     "top": 0,
-    "width": 768,
-    "height": 1024,
-    "isRotated": true,
-    "originalWidth": 1024,
-    "originalHeight": 1024
+    "width": 1200,
+    "height": 1600,
+    "isRotated": false,
+    "originalWidth": 1200,
+    "originalHeight": 1600
   },
   "resources": {
     "originalImage": "im-waiting_original.jpg",
@@ -18,6 +18,6 @@
     "thumbnailImage": "im-waiting_thumbnail.jpg",
     "luminanceImage": "im-waiting_luminance.jpg"
   },
-  "created": 1793028866578,
-  "updated": 1793028866578
+  "created": 1796401805890,
+  "updated": 1796401805890
 }

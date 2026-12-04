@@ -4,13 +4,13 @@
   "name": "let-me-down",
   "type": "PLANAR",
   "properties": {
-    "left": 128,
+    "left": 0,
     "top": 0,
-    "width": 768,
-    "height": 1024,
-    "isRotated": true,
-    "originalWidth": 1024,
-    "originalHeight": 1024
+    "width": 1200,
+    "height": 1600,
+    "isRotated": false,
+    "originalWidth": 1200,
+    "originalHeight": 1600
   },
   "resources": {
     "originalImage": "let-me-down_original.jpg",
@@ -18,6 +18,6 @@
     "thumbnailImage": "let-me-down_thumbnail.jpg",
     "luminanceImage": "let-me-down_luminance.jpg"
   },
-  "created": 1793028946569,
-  "updated": 1793028946569
+  "created": 1796401805947,
+  "updated": 1796401805947
 }

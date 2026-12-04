@@ -4,13 +4,13 @@
   "name": "freedom-street",
   "type": "PLANAR",
   "properties": {
-    "left": 128,
+    "left": 0,
     "top": 0,
-    "width": 768,
-    "height": 1024,
-    "isRotated": true,
-    "originalWidth": 1024,
-    "originalHeight": 1024
+    "width": 1200,
+    "height": 1600,
+    "isRotated": false,
+    "originalWidth": 1200,
+    "originalHeight": 1600
   },
   "resources": {
     "originalImage": "freedom-street_original.jpg",
@@ -18,6 +18,6 @@
     "thumbnailImage": "freedom-street_thumbnail.jpg",
     "luminanceImage": "freedom-street_luminance.jpg"
   },
-  "created": 1793029026603,
-  "updated": 1793029026603
+  "created": 1796401805999,
+  "updated": 1796401805999
 }

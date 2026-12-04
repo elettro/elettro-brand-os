@@ -1,4 +1,5 @@
-// Seeds the public "elettro" demo brand behind elettro.com/ar: five Stashbox covers, five different experiences.
+// Seeds the public "elettro" demo brand behind elettro.com/ar: five demo trigger graphics (Watch, Links, Shop, Gallery, Vinyl),
+// each showing what it does, so they never clash with the Stashbox Radio song covers. Five different experiences.
 // Builds a local fake bucket (.fixture-ar/) with the real manifest builders from the AR Lambda; upload it with `aws s3 cp --recursive`.
 //   node dev/make-ar-demo.mjs <public-base-url>
 import fs from "node:fs";
@@ -24,12 +25,14 @@ const shop = [
   { handle: "rastaman-surfing-wave-green-yellow-red-custom-mens-sneakers-surfboard-design-005", label: "Rastaman Surfing Wave Sneakers", price: "$74.99", image: "https://cdn.shopify.com/s/files/1/0779/3383/8631/files/13936563503244118633_2048.jpg?v=1691673940" }
 ];
 
-const names = { "im-waiting": "I'm Waiting", "let-me-down": "Let Me Down", "freedom-street": "Freedom Street", "hold-jamaica": "Hold Jamaica Tonight", "marie-claude": "Marie-Claude" };
+const names = { "im-waiting": "Watch", "let-me-down": "Links", "freedom-street": "Shop", "hold-jamaica": "Gallery", "marie-claude": "Vinyl" };
+// Bump when the tracking images change, so CDN caches of the old picture are never used.
+const targetVersion = "v2";
 const triggers = Object.keys(names).map((n) => {
   const json = JSON.parse(fs.readFileSync(path.join(src, "targets", `${n}.json`), "utf8"));
-  const luminanceKey = `${brand}/targets/${n}_luminance.jpg`;
+  const luminanceKey = `${brand}/targets/${n}_${targetVersion}_luminance.jpg`;
   put(luminanceKey, fs.readFileSync(path.join(src, "targets", `${n}_luminance.jpg`)));
-  return { id: n, name: names[n], target: { name: n, json, luminanceKey }, placement: { x: 0.012, y: 0.008, s: 1.04 } };
+  return { id: n, name: names[n], target: { name: n, json, luminanceKey }, placement: { x: 0, y: 0, s: 1 } };
 });
 for (let i = 1; i <= 4; i++) put(`${brand}/img/gallery-${i}.jpg`, fs.readFileSync(path.join(src, "img", `gallery-${i}.jpg`)));
 
