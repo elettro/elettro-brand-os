@@ -16,7 +16,7 @@ Every phone in the room, one multi-cam video. Dean's concept (2026-11-01), first
    session-level "Several songs (long take)" entry, count toward every song's *Make it*, and Phase 3 cuts each song out of them by audio.
 4. **Make it** — the host taps *Make it* on a song once at least one clip is in. A panel opens: a **style prompt** (free
    text up to 1,000 characters: look, transitions, effects, B-roll, who to feature; three idea buttons fill it in) and the
-   **outputs** (16:9 full video on/off, 0-5 vertical shorts, stills on/off, quality `1080p` / `1080p+4k` / `4k`; defaults
+   **outputs** (16:9 full video on/off, 0-20 vertical shorts, stills on/off, quality `1080p` / `1080p+4k` / `4k`; defaults
    on, 3 shorts, 1080p). The panel starts from the song's last request, else the newest prompt in the session, so a set
    keeps one look. While the song is `requested` the host can change and resend it; once `rendering` or `done` it is locked.
    Stored on `MultiCamSong` as `makeStyle` and `makeOutputs` (JSONB) (added 2026-11-02). **Phase 1 records the request**;

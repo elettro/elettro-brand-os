@@ -199,7 +199,7 @@ export function MultiCamHost({ brands, publicOrigin }: { brands: string[]; publi
                         <div className="mcx-ideas">{STYLE_IDEAS.map((idea) => <button key={idea} type="button" className="mcx-chip" onClick={() => setStyle(idea)}>{idea.split(/[,:.]/)[0]}</button>)}<span className="mcx-mu small">{style.length}/{MAX_STYLE_CHARS}</span></div>
                         <div className="mcx-outs">
                           <label><input type="checkbox" checked={outputs.full} onChange={(e) => setOutputs({ ...outputs, full: e.target.checked })} /> 16:9 full video</label>
-                          <label>Shorts 9:16 <select className="mcx-input mcx-small" value={outputs.shorts} onChange={(e) => setOutputs({ ...outputs, shorts: Number(e.target.value) })}>{[0, 1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+                          <label>Shorts 9:16 <select className="mcx-input mcx-small" value={outputs.shorts} onChange={(e) => setOutputs({ ...outputs, shorts: Number(e.target.value) })}>{Array.from({ length: 21 }, (_, n) => n).map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
                           <label><input type="checkbox" checked={outputs.stills} onChange={(e) => setOutputs({ ...outputs, stills: e.target.checked })} /> Stills &amp; thumbnails</label>
                         </div>
                         <div className="mcx-outs">{(Object.keys(QUALITY_LABEL) as McOutputs["quality"][]).map((q) => (

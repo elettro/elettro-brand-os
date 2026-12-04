@@ -246,7 +246,7 @@ test("makeRequest defaults, cleans the prompt and refuses bad outputs", () => {
   assert.equal(r.style, "Psychedelic 60s, mirror floor");
   assert.deepEqual(r.outputs, { full: true, shorts: 0, stills: false, quality: "1080p+4k" });
   assert.throws(() => makeRequest({ style: "x".repeat(MAX_STYLE_CHARS + 1) }), /too long/);
-  assert.throws(() => makeRequest({ outputs: { shorts: 9 } }), /Shorts/);
+  assert.throws(() => makeRequest({ outputs: { shorts: 21 } }), /Shorts/);
   assert.throws(() => makeRequest({ outputs: { shorts: 1.5 } }), /Shorts/);
   assert.throws(() => makeRequest({ outputs: { quality: "8k" } }), /Quality/);
   assert.throws(() => makeRequest({ outputs: { full: false, shorts: 0, stills: false } }), /at least one/);
