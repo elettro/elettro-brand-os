@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "../services/ar-lambda/app.mjs";
-import { radioSongs, imageType, listenUrl, FEATURED_SET } from "../services/ar-lambda/radio-sync.mjs";
+import { radioSongs, imageType, listenUrl, FEATURED_SET, streamCandidates } from "../services/ar-lambda/radio-sync.mjs";
 import { buildSetManifest } from "../services/ar-lambda/manifest.mjs";
 import * as v from "../services/ar-lambda/validate.mjs";
 
@@ -23,7 +23,7 @@ const VEC = "https://vec.test/prod-v2";
 
 function system(songs) {
   const rows = new Map(), objects = new Map(), written = new Map();
-  const radio = { songs, fail: new Set(), fetched: [], recipes: {}, own: {}, folders: {}, vecDown: false };
+  const radio = { songs, fail: new Set(), fetched: [], recipes: {}, own: {}, folders: {}, vecDown: false, mp3: new Set(), heads: [] };
   const store = {
     async list(b) { return [...rows].filter(([k]) => k.startsWith(`${b}|`)).map(([k, i]) => ({ ...i, PK: `BRAND#${b}`, SK: k.split("|")[1] })); },
     async get(b, sk) { return rows.get(`${b}|${sk}`) || null; },
@@ -39,7 +39,11 @@ function system(songs) {
     async putJson(key, obj) { written.set(key, structuredClone(obj)); },
     async getJson(key) { return written.has(key) ? structuredClone(written.get(key)) : null; }
   };
-  const fetchImpl = async (url) => {
+  const fetchImpl = async (url, opts = {}) => {
+    if (opts.method === "HEAD") { // the light MP3 check (not counted in fetched)
+      radio.heads.push(url);
+      return { ok: radio.mp3.has(url), status: radio.mp3.has(url) ? 200 : 404 };
+    }
     if (url.startsWith(VEC)) { // the Radio's VEC visuals (not counted in fetched)
       if (radio.vecDown) return { ok: false, status: 503, json: async () => ({}) };
       const u = new URL(url), key = u.searchParams.get("song_key");
@@ -262,4 +266,35 @@ test("a song's VEC clips (folders, its own, filtered by the recipe) ride on its 
   assert.equal(r2.updated, 1);
   const set2 = s.written.get("stashbox/sets/radio/manifest.json");
   assert.deepEqual(set2.triggers.flatMap((t) => t.actions).find((x) => x.type === "song" && x.listen.endsWith("song=a")).clips, ["https://cdn.test/o1.mp4", "https://cdn.test/c2.mp4"]);
+});
+
+test("streamCandidates: the catalog's stream address, then <master>.stream320.mp3 on the master host and the stream CDN", () => {
+  assert.deepEqual(streamCandidates({ audioUrl: "https://d34ez960394y8w.cloudfront.net/songs/a/audio/x-Song.wav" }), [
+    "https://d34ez960394y8w.cloudfront.net/songs/a/audio/x-Song.stream320.mp3",
+    "https://d1ufj7xan6uxy0.cloudfront.net/songs/a/audio/x-Song.stream320.mp3"
+  ]);
+  assert.deepEqual(streamCandidates({ audioUrl: "https://cdn.test/a.mp3", streamUrl: "https://cdn.test/s.mp3" }), ["https://cdn.test/s.mp3"]);
+  assert.deepEqual(streamCandidates({}), []);
+  const [row] = radioSongs({ songs: [song("x", { audio_stream_url: "https://cdn.test/x/a.mp3", audio_transcode_status: "ready" })] });
+  assert.equal(row.streamUrl, "https://cdn.test/x/a.mp3");
+  const [pending] = radioSongs({ songs: [song("y", { audio_stream_url: "https://cdn.test/y/a.mp3", audio_transcode_status: "processing" })] });
+  assert.equal(pending.streamUrl, undefined);
+});
+
+test("a song plays its 320 kbps MP3 when Radio has one, else the WAV master", async () => {
+  const s = system([song("aa"), song("bb")]);
+  await enable(s);
+  s.radio.mp3.add("https://cdn.test/aa/a.stream320.mp3");
+  const r = await s.api("POST", "/ar/brands/stashbox/radio/sync", {});
+  assert.equal(r.status, 200);
+  const audio = Object.fromEntries((await s.doc()).actions.filter((a) => a.type === "song").map((a) => [a.songKey, a.audioUrl]));
+  assert.equal(audio.aa, "https://cdn.test/aa/a.stream320.mp3");
+  assert.equal(audio.bb, "https://cdn.test/bb/a.wav");
+  assert.ok(s.radio.heads.includes("https://d1ufj7xan6uxy0.cloudfront.net/bb/a.stream320.mp3"));
+  // The MP3 appears later: the next sync switches to it without rebuilding the marker.
+  s.radio.mp3.add("https://cdn.test/bb/a.stream320.mp3");
+  const again = await s.api("POST", "/ar/brands/stashbox/radio/sync", {});
+  assert.equal(again.body.added + again.body.rebuilt, 0);
+  const bb = (await s.doc()).actions.find((a) => a.songKey === "bb");
+  assert.equal(bb.audioUrl, "https://cdn.test/bb/a.stream320.mp3");
 });
