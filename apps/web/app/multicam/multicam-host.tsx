@@ -122,7 +122,7 @@ export function MultiCamHost({ brands, publicOrigin }: { brands: string[]; publi
             <label className="mcx-lbl">Where<input className="mcx-input" value={location} maxLength={60} onChange={(e) => setLocation(e.target.value)} /></label>
             <label className="mcx-lbl">Date<input className="mcx-input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
             <label className="mcx-lbl">Title (optional)<input className="mcx-input" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder="Stashbox Does Dylan rehearsal" /></label>
-            <label className="mcx-lbl">Songs (optional, one per line; the band can add more)<textarea className="mcx-input" rows={4} value={songs} onChange={(e) => setSongs(e.target.value)} /></label>
+            <label className="mcx-lbl">Events (optional, one per line; the band can add more)<textarea className="mcx-input" rows={4} value={songs} onChange={(e) => setSongs(e.target.value)} /></label>
             <button className="mcx-btn" disabled={busy || !location.trim() || !date} onClick={start}>Start session &amp; show QR</button>
           </section>
           <section className="mcx-card">
@@ -169,12 +169,12 @@ export function MultiCamHost({ brands, publicOrigin }: { brands: string[]; publi
                 return (
                   <div key={song.id} className="mcx-card">
                     <div className="mcx-songhead">
-                      <h2>{song.title}{detail.session.live?.songId === song.id && <span className="mcx-live"> ● LIVE</span>}</h2>
+                      <h2>{song.longTake ? "Several events (long take)" : song.title}{detail.session.live?.songId === song.id && <span className="mcx-live"> ● LIVE</span>}</h2>
                       {!song.longTake && detail.session.open && (detail.session.live?.songId === song.id
                         ? <button className="mcx-btn ghost" disabled={busy} onClick={() => op({ op: "stop-song" })}>■ Stop</button>
-                        : <button className="mcx-btn ghost" disabled={busy} title="Every phone with the Stashbox camera open counts down 5 s and records" onClick={() => op({ op: "start-song", songId: song.id })}>▶ Start song</button>)}
+                        : <button className="mcx-btn ghost" disabled={busy} title="Every phone with the Stashbox camera open counts down 5 s and records" onClick={() => op({ op: "start-song", songId: song.id })}>▶ Start event</button>)}
                       <span className="mcx-mu">{uploaded.length} in{song.clips.length > uploaded.length ? ` · ${song.clips.length - uploaded.length} uploading` : ""}{!song.longTake && longTakes ? ` · +${longTakes} long take${longTakes > 1 ? "s" : ""}` : ""}</span>
-                      {song.longTake ? <span className="mcx-mu small">Used by every song; the edit finds each song in these by sound.</span> :
+                      {song.longTake ? <span className="mcx-mu small">Used by every event; the edit finds each event in these by sound.</span> :
                       <button className={"mcx-make" + (song.status !== "collecting" ? " done" : "")} disabled={busy || !(uploaded.length || longTakes) || (song.status !== "collecting" && song.status !== "requested") || makeFor === song.id} onClick={() => openMake(song)}>
                         ✦ {song.status === "requested" ? "Requested ✓ · change" : MAKE_LABEL[song.status] || song.status}
                       </button>}
@@ -223,7 +223,7 @@ export function MultiCamHost({ brands, publicOrigin }: { brands: string[]; publi
                 );
               })}
               <div className="mcx-card mcx-addsong">
-                <input className="mcx-input" value={newSong} maxLength={80} onChange={(e) => setNewSong(e.target.value)} placeholder="Add a song" />
+                <input className="mcx-input" value={newSong} maxLength={80} onChange={(e) => setNewSong(e.target.value)} placeholder="Add an event" />
                 <button className="mcx-btn" disabled={busy || !newSong.trim()} onClick={async () => { await op({ op: "add-song", title: newSong }); setNewSong(""); }}>Add</button>
               </div>
             </>

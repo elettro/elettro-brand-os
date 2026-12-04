@@ -362,12 +362,12 @@ async function hostSession(client, brandId, sessionId) {
 
 async function insertSong(client, sessionId, title) {
   const clean = cleanLabel(title, 80);
-  if (!clean) throw new Bad(400, "Song title is required (up to 80 characters)");
+  if (!clean) throw new Bad(400, "Event title is required (up to 80 characters)");
   const songSlug = slug(clean);
   const count = Number((await client.query(`SELECT COUNT(*)::int AS n FROM "MultiCamSong" WHERE "sessionId"=$1`, [sessionId])).rows[0].n);
   const existing = (await client.query(`SELECT * FROM "MultiCamSong" WHERE "sessionId"=$1 AND "slug"=$2`, [sessionId, songSlug])).rows[0];
   if (existing) return existing;
-  if (count >= MAX_SONGS_PER_SESSION) throw new Bad(400, "This session already has the maximum number of songs");
+  if (count >= MAX_SONGS_PER_SESSION) throw new Bad(400, "This session already has the maximum number of events");
   return (await client.query(
     `INSERT INTO "MultiCamSong" ("sessionId","title","slug","position") VALUES ($1,$2,$3,$4) RETURNING *`,
     [sessionId, clean, songSlug, count]
@@ -467,9 +467,9 @@ async function hostOp(op, body, client, ctx) {
 
   if (op === "request-make") {
     const song = (await client.query(`SELECT * FROM "MultiCamSong" WHERE "id"=$1 AND "sessionId"=$2`, [String(body.songId || ""), session.id])).rows[0];
-    if (!song) throw new Bad(404, "Song not found");
-    if (song.slug === LONG_TAKE_SLUG) throw new Bad(400, "Long takes are used by every song; tap Make it on a song instead");
-    if (song.status !== "collecting" && song.status !== "requested") throw new Bad(409, "This song is already rendering or done");
+    if (!song) throw new Bad(404, "Event not found");
+    if (song.slug === LONG_TAKE_SLUG) throw new Bad(400, "Long takes are used by every event; tap Make it on an event instead");
+    if (song.status !== "collecting" && song.status !== "requested") throw new Bad(409, "This event is already rendering or done");
     let make;
     try { make = makeRequest(body); } catch (error) { throw new Bad(400, error.message); }
     const uploaded = Number((await client.query(
@@ -477,7 +477,7 @@ async function hostOp(op, body, client, ctx) {
        WHERE c."status"='uploaded' AND NOT COALESCE(c."hidden",false) AND (c."songId"=$1 OR (g."sessionId"=$2 AND g."slug"=$3))`,
       [song.id, session.id, LONG_TAKE_SLUG]
     )).rows[0].n);
-    if (!uploaded) throw new Bad(400, "No clips have finished uploading for this song yet");
+    if (!uploaded) throw new Bad(400, "No clips have finished uploading for this event yet");
     await client.query(
       `UPDATE "MultiCamSong" SET "status"='requested',"makeRequestedAt"=CURRENT_TIMESTAMP,"makeRequestedBy"=$2,"makeStyle"=$3,"makeOutputs"=$4::jsonb,"updatedAt"=CURRENT_TIMESTAMP WHERE "id"=$1`,
       [song.id, who, make.style, JSON.stringify(make.outputs)]
@@ -504,10 +504,10 @@ async function hostOp(op, body, client, ctx) {
   if (op === "start-song" || op === "stop-song") {
     let songId = null, startAt = null;
     if (op === "start-song") {
-      if (!sessionIsOpen({ ...session, sessionDate: isoOf(session.sessionDate) }, ctx.now())) throw new Bad(409, "Reopen the session to start a song");
+      if (!sessionIsOpen({ ...session, sessionDate: isoOf(session.sessionDate) }, ctx.now())) throw new Bad(409, "Reopen the session to start an event");
       const song = (await client.query(`SELECT * FROM "MultiCamSong" WHERE "id"=$1 AND "sessionId"=$2`, [String(body.songId || ""), session.id])).rows[0];
-      if (!song) throw new Bad(404, "Song not found");
-      if (song.slug === LONG_TAKE_SLUG) throw new Bad(400, "Pick a song to start");
+      if (!song) throw new Bad(404, "Event not found");
+      if (song.slug === LONG_TAKE_SLUG) throw new Bad(400, "Pick an event to start");
       const countdown = Math.min(15, Math.max(3, Number(body.countdown) || DEFAULT_COUNTDOWN_SECONDS));
       songId = song.id;
       startAt = new Date(ctx.now().getTime() + countdown * 1000);
@@ -591,7 +591,7 @@ async function bandOp(op, body, client, ctx) {
   if (op === "start-upload") {
     if (!ctx.bucket) throw new Error("MULTICAM_BUCKET is not configured");
     const song = (await client.query(`SELECT * FROM "MultiCamSong" WHERE "id"=$1 AND "sessionId"=$2`, [String(body.songId || ""), session.id])).rows[0];
-    if (!song) throw new Bad(404, "Pick a song first");
+    if (!song) throw new Bad(404, "Pick an event first");
     const contributor = cleanLabel(body.contributor, 40);
     const angle = cleanLabel(body.angle, 30);
     if (!contributor || !angle) throw new Bad(400, "Your name and your angle are required");
@@ -734,7 +734,7 @@ async function appOp(op, body, client, ctx) {
   if (op === "app-start-upload") {
     if (!ctx.bucket) throw new Error("MULTICAM_BUCKET is not configured");
     const song = (await client.query(`SELECT * FROM "MultiCamSong" WHERE "id"=$1 AND "sessionId"=$2`, [String(body.songId || ""), session.id])).rows[0];
-    if (!song) throw new Bad(404, "Pick a song first");
+    if (!song) throw new Bad(404, "Pick an event first");
     const contributor = cleanLabel(body.contributor, 40);
     const angle = cleanLabel(body.angle, 30);
     if (!contributor || !angle) throw new Bad(400, "Your name and your angle are required");

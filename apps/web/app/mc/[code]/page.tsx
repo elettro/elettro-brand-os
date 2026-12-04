@@ -130,10 +130,11 @@ export default function MultiCamBand() {
   function pickFiles(files: FileList | null) {
     if (!files?.length || !summary) return;
     const finalAngle = (angle === "__custom" ? customAngle : angle).trim();
-    if (!songId) { setNote("Pick the song first."); return; }
+    if (!songId) { setNote("Pick the event first."); return; }
     if (!finalAngle) { setNote("Pick your angle first."); return; }
     save("mc_angle", angle === "__custom" ? finalAngle : angle); save("mc_song_" + code, songId);
-    const songTitle = summary.songs.find((s) => s.id === songId)?.title || "";
+    const picked = summary.songs.find((s) => s.id === songId);
+    const songTitle = picked?.longTake ? "Several events (long take)" : picked?.title || "";
     const added = Array.from(files).map((file, i) => ({ key: `${Date.now()}-${i}-${file.name}`, file, songId, songTitle, angle: finalAngle, progress: 0, state: "waiting" as const }));
     setJobs((all) => [...added, ...all]);
     if (fileInput.current) fileInput.current.value = "";
@@ -145,7 +146,7 @@ export default function MultiCamBand() {
     try {
       const r = await band<Summary & { song: { id: string } }>({ op: "band-add-song", code, title });
       setSummary(r); setSongId(r.song.id); if (title === newSong) setNewSong("");
-    } catch (e) { setNote(e instanceof Error ? e.message : "Could not add the song"); }
+    } catch (e) { setNote(e instanceof Error ? e.message : "Could not add the event"); }
   }
 
   if (fatal) return <Shell><div className="card center"><div className="big">⚠️</div><h2>{fatal}</h2><p className="mu">Ask the host to show the session QR code again.</p></div></Shell>;
@@ -172,13 +173,13 @@ export default function MultiCamBand() {
       ) : (
         <>
           <div className="card">
-            <div className="lbl">Song</div>
+            <div className="lbl">Event</div>
             <div className="chips">
               {summary.songs.filter((x) => !x.longTake).map((x) => <button key={x.id} className={"chip" + (x.id === songId ? " on" : "")} onClick={() => setSongId(x.id)}>{x.title}</button>)}
-              <button className={"chip" + (song?.longTake ? " on" : "")} onClick={() => { const lt = summary.songs.find((x) => x.longTake); if (lt) setSongId(lt.id); else addSong(summary.longTakeTitle); }}>Several songs in one take</button>
+              <button className={"chip" + (song?.longTake ? " on" : "")} onClick={() => { const lt = summary.songs.find((x) => x.longTake); if (lt) setSongId(lt.id); else addSong(summary.longTakeTitle); }}>Several events in one take</button>
             </div>
-            {song?.longTake && <p className="mu small">One file that runs through several songs is fine. The edit finds each song in it by sound.</p>}
-            <div className="row"><input className="input" value={newSong} maxLength={80} onChange={(e) => setNewSong(e.target.value)} placeholder="+ New song" /><button className="btn sm" disabled={!newSong.trim()} onClick={() => addSong()}>Add</button></div>
+            {song?.longTake && <p className="mu small">One file that runs through several events is fine. The edit finds each event in it by sound.</p>}
+            <div className="row"><input className="input" value={newSong} maxLength={80} onChange={(e) => setNewSong(e.target.value)} placeholder="+ New event" /><button className="btn sm" disabled={!newSong.trim()} onClick={() => addSong()}>Add</button></div>
 
             <div className="lbl">Your angle</div>
             <div className="chips">
@@ -190,7 +191,7 @@ export default function MultiCamBand() {
 
           <input ref={fileInput} type="file" accept="video/*,audio/*" multiple hidden onChange={(e) => pickFiles(e.target.files)} />
           <button className="cta" onClick={() => fileInput.current?.click()}>
-            + Add your clip{song ? <small>for “{song.title}”</small> : <small>pick a song above</small>}
+            + Add your clip{song ? <small>for “{song.longTake ? "several events" : song.title}”</small> : <small>pick an event above</small>}
           </button>
           {note && <p className="warn">{note}</p>}
           {busy && <p className="mu small center">Keep this page open until it says ✓. Weak signal is fine; it retries.</p>}
@@ -211,7 +212,7 @@ export default function MultiCamBand() {
 
           {song && (
             <div className="card">
-              <div className="lbl">In for “{song.title}”</div>
+              <div className="lbl">In for “{song.longTake ? "several events" : song.title}”</div>
               {song.angles.length ? song.angles.map((a, i) => (
                 <div key={i} className="ang"><span>{a.angle} · {a.contributor}</span><span className={a.status === "uploaded" ? "ok" : "mu"}>{a.status === "uploaded" ? "✓" : "…"}</span></div>
               )) : <p className="mu small">No clips yet. Be the first.</p>}
