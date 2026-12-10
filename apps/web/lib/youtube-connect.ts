@@ -12,4 +12,5 @@ export const YOUTUBE_SCOPES = [
 ];
 export const YOUTUBE_STATE_COOKIE = "elettro_dev_yt_state";
 // Brands that can connect a YouTube channel (slugs from brand-config / the Brand table).
-export const YOUTUBE_BRANDS = ["stashbox", "elettro", "solarmeister", "therasbox", "weightlossdavie", "pianomusicsoothing", "google-review", "neckermann-strom"];
+// Reggae.Land took over @reggaelandmusic from the retired google-review demo brand (Dean 2026-12-10).
+export const YOUTUBE_BRANDS = ["stashbox", "elettro", "solarmeister", "therasbox", "weightlossdavie", "pianomusicsoothing", "neckermann-strom", "reggaeland"];

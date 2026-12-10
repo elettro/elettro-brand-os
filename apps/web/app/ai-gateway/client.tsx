@@ -13,8 +13,7 @@ const brands=[
  {id:"pianomusicsoothing",name:"Piano Music Soothing"},
  {id:"deanpalermo",name:"Dean Palermo"},
  {id:"rompe",name:"Rompe"},
- {id:"reggaeland",name:"Reggae.Land"},
- {id:"google-review",name:"Google Review"}
+ {id:"reggaeland",name:"Reggae.Land"}
 ];
 
 async function gateway(request:Record<string,unknown>):Promise<ApiResult>{
