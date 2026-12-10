@@ -16,8 +16,10 @@ export const HOST_OPS = [
 export const BAND_OPS = ["join", "band-add-song", "start-upload", "complete-upload", "abort-upload"] as const;
 // The Stashbox Radio app (2026-12-03): signed-in listeners film for public sessions or ones whose QR they scanned.
 export const APP_OPS = [
-  "app-shows", "app-session", "app-live", "app-start-upload", "app-retry-upload", "app-complete-upload", "app-abort-upload", "app-my-clips"
+  "app-shows", "app-session", "app-live", "app-start-upload", "app-retry-upload", "app-complete-upload", "app-abort-upload", "app-my-clips", "app-config"
 ] as const;
+// app-config works signed out: it only says whether any show is public in the app right now (2026-12-10).
+export const PUBLIC_APP_OPS = ["app-config"] as const;
 // The one brand whose sessions the Stashbox app can see and film for.
 export const MULTICAM_APP_BRAND = process.env.MULTICAM_APP_BRAND || "stashbox";
 

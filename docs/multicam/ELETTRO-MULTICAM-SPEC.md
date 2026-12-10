@@ -67,6 +67,9 @@ AWS steps: `docs/admin/multicam-setup.md`.
 Dean's call: MultiCam goes into the **Stashbox Radio app** (Capacitor, `mobile/` in elettro/stashbox) as a **public** feature.
 Any signed-in Stashbox listener can turn their phone into a camera. Random clips are fine; the host hides what doesn't fit.
 
+- **On/off in the app (2026-12-10).** The app shows the "Film the show" section only while at least one show is public
+  (open, or taking late clips). It asks the signed-out op `app-config` when it opens and on the Shows tab (cached 30 s),
+  so the *Public in the Stashbox app* checkbox is the switch; no app update and no separate setting.
 - **Public sessions.** The host ticks *Public in the Stashbox app* on `/multicam`. The show is then listed in the app.
   A private session can still be joined from the app by scanning its QR (the app sends the code, like the band page).
 - **Shoot live.** The host taps **▶ Start song** on a song. Every phone with the app's camera open polls `app-live`
