@@ -3,6 +3,7 @@ import {NextRequest,NextResponse} from "next/server";
 import {DEV_ORIGIN,LEGACY_ORIGIN} from "@/lib/cognito-auth";
 import {executeAiGateway,GatewayError} from "@/lib/ai-gateway";
 import {batchUpdateAssetMetadata} from "@/lib/ai-gateway-batch";
+import {batchRegisterExistingAssets} from "@/lib/ai-mcp-register-batch";
 import {prepareChatFileIntake} from "@/lib/ai-mcp-intake";
 import {uploadApprovedChatFile} from "@/lib/ai-mcp-upload";
 import {authorizeMcp,requireMcpScope,McpAuthorizationError} from "@/lib/ai-mcp-auth";
@@ -121,6 +122,8 @@ export async function POST(request:NextRequest){
    // Action and Dropbox scope are server-owned: caller cannot override them.
    const result=tool.action==="batch_update_asset_metadata"
     ? await batchUpdateAssetMetadata(args)
+    : tool.action==="batch_register_existing_assets"
+    ? await batchRegisterExistingAssets(args,{run:executeAiGateway,fail:(status,message)=>new GatewayError(status,message)})
     : tool.action==="prepare_chat_file_intake"
     ? await prepareChatFileIntake(args,identity)
     : tool.action==="upload_chat_file"
@@ -135,7 +138,7 @@ export async function POST(request:NextRequest){
     ? await executeArTool(args,tool.action,identity.clientId)
     : await executeAiGateway({...args,action:tool.action,scope:"brand"});
    const readOnlyActions=new Set(["search_assets","get_asset","inspect_registered_asset",
-     "inspect_global_dropbox_id","inspect_brand_registration","list_folders",
+     "inspect_global_dropbox_id","inspect_brand_registration","list_folders","scan_folder",
      "prepare_chat_file_intake","ar_overview"]);
    if(!readOnlyActions.has(tool.action))
     console.info("Elettro MCP audit",JSON.stringify({

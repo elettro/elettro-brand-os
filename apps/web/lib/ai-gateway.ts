@@ -214,9 +214,26 @@ async function registrationCandidates(
   return {existing,uncertain:[],inventoryComplete:true,uniquenessEnforced};
 }
 
+export const SCAN_MAX_FILES = 100;
+export const SCAN_FILE_PATTERN = /\.(png|jpe?g|webp|gif|mp4|mov|m4v|webm|pdf)$/i;
+// Files in one listing that hold exactly the same bytes (Dropbox content hash), by path.
+export function sameContentGroups(files: Array<{ path: string; contentHash?: string | null }>): Map<string, string[]> {
+  const byHash = new Map<string, string[]>();
+  for (const file of files) {
+    if (!file.contentHash) continue;
+    byHash.set(file.contentHash, [...(byHash.get(file.contentHash) || []), file.path]);
+  }
+  const out = new Map<string, string[]>();
+  for (const paths of byHash.values()) {
+    if (paths.length < 2) continue;
+    for (const path of paths) out.set(path, paths.filter(other => other !== path));
+  }
+  return out;
+}
+
 export const AI_GATEWAY_ACTIONS = [
   "capabilities", "search_assets", "get_asset", "update_asset_metadata",
-  "register_existing_asset", "inspect_brand_registration", "inspect_registered_asset", "inspect_global_dropbox_id", "list_folders", "create_folder", "rename_folder", "move_folder"
+  "register_existing_asset", "inspect_brand_registration", "inspect_registered_asset", "inspect_global_dropbox_id", "scan_folder", "list_folders", "create_folder", "rename_folder", "move_folder"
 ] as const;
 
 export async function executeAiGateway(input: unknown): Promise<Dict> {
@@ -430,6 +447,66 @@ export async function executeAiGateway(input: unknown): Promise<Dict> {
     if(!result||typeof result!=="object")throw new GatewayError(502,"Folder operation response unavailable; inspect folder before retrying");
     if(!response.ok)throw new GatewayError(response.status===409?409:502,typeof result.error==="string"?result.error:"Folder operation failed");
     return {...result,brandSlug:config.id};
+  }
+
+  if (action === "scan_folder") {
+    // Read-only inventory of the FILES in one brand folder, each with its registry status.
+    // Identity comes from Dropbox and the database-wide ID lookup, never from the caller.
+    const config = brandConfig(command.brandSlug);
+    const path = folderPath(command.path || config.dropboxRoot, config.dropboxRoot);
+    const recursive = command.recursive === true;
+    const limit = command.limit === undefined ? SCAN_MAX_FILES : Number(command.limit);
+    const offset = command.offset === undefined ? 0 : Number(command.offset);
+    if (!Number.isInteger(limit) || limit < 1 || limit > SCAN_MAX_FILES) throw new GatewayError(400, "limit must be 1–" + SCAN_MAX_FILES);
+    if (!Number.isInteger(offset) || offset < 0 || offset > 100000) throw new GatewayError(400, "Invalid offset");
+    const token = await dropboxToken();
+    type Entry = { ".tag": string; id?: string; name?: string; path_display?: string; size?: number; server_modified?: string; content_hash?: string };
+    const found: Entry[] = [];
+    let unsupported = 0, cursor: string | undefined, pages = 0;
+    do {
+      if (++pages > 50) throw new GatewayError(502, "Dropbox folder listing exceeded safety limit");
+      const page = await dropboxCall<{ entries: Entry[]; has_more: boolean; cursor: string }>(
+        token, cursor ? "list_folder/continue" : "list_folder",
+        cursor ? { cursor } : { path, recursive, include_deleted: false, limit: 500 }
+      );
+      for (const item of page.entries) {
+        if (item[".tag"] !== "file" || !item.id || !item.path_display ||
+          !item.path_display.toLowerCase().startsWith(config.dropboxRoot.toLowerCase() + "/")) continue;
+        if (SCAN_FILE_PATTERN.test(item.path_display)) found.push(item); else unsupported += 1;
+      }
+      cursor = page.has_more ? page.cursor : undefined;
+    } while (cursor);
+    found.sort((a, b) => String(a.path_display).localeCompare(String(b.path_display)));
+    const copies = sameContentGroups(found.map(f => ({ path: String(f.path_display), contentHash: f.content_hash })));
+    const selected = found.slice(offset, offset + limit);
+    const files: Dict[] = [];
+    for (let start = 0; start < selected.length; start += 4) {
+      files.push(...await Promise.all(selected.slice(start, start + 4).map(async (file): Promise<Dict> => {
+        const base: Dict = {
+          name: file.name, path: file.path_display, dropboxFileId: file.id,
+          size: file.size ?? null, modified: file.server_modified ?? null, contentHash: file.content_hash ?? null,
+          sameContentAs: copies.get(String(file.path_display)) || []
+        };
+        try {
+          const registry = await registrationCandidates(config.id, String(file.id));
+          const existing = registry.existing;
+          return { ...base, registrationStatus: existing ? "registered" : "not_found",
+            assetId: existing?.id ?? null, ingestStatus: existing?.ingestStatus ?? null,
+            approvalStatus: existing?.approvalStatus ?? null,
+            safeToRegister: !existing && registry.uniquenessEnforced };
+        } catch (error) {
+          if (error instanceof GatewayError && error.status === 409)
+            return { ...base, registrationStatus: "conflict", assetId: null, safeToRegister: false, note: error.message };
+          throw error;
+        }
+      })));
+    }
+    const count = (status: string) => files.filter(f => f.registrationStatus === status).length;
+    return { ok: true, brandSlug: config.id, path, recursive, totalFiles: found.length, offset, returned: files.length,
+      inventoryComplete: offset + files.length >= found.length,
+      registered: count("registered"), notRegistered: count("not_found"), conflicts: count("conflict"),
+      unsupportedFilesSkipped: unsupported, files,
+      note: "Read-only. sameContentAs lists other files in this listing with identical content. Nothing was registered or changed." };
   }
 
   if (action === "list_folders" || action === "create_folder") {

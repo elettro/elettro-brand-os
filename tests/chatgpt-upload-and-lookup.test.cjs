@@ -244,6 +244,7 @@ test('MCP HTTP lists registration for scoped writers and dispatches an approved 
  const unusedModules=['ai-mcp-claude-upload','ai-gateway-batch','ai-mcp-intake','ai-mcp-upload','ar-gateway'];
  const route=load('apps/web/app/api/mcp/route.ts',{
   ...Object.fromEntries(unusedModules.map(name=>['@/lib/'+name,{}])),
+  '@/lib/ai-mcp-register-batch':load('apps/web/lib/ai-mcp-register-batch.ts'),
   '@/lib/cognito-auth':{},
   '@/lib/ai-mcp-oauth':{},
   '@/lib/ai-mcp-errors':{mcpErrorText},
@@ -279,4 +280,15 @@ test('MCP HTTP lists registration for scoped writers and dispatches an approved 
  assert.equal(reply.result.structuredContent.assetId,ELETTRO_ASSET.id);
  assert.equal(reply.result.structuredContent.approvalStatus,'needs_review');
  assert.equal(calls[0].metadata.title,'Cereal Milk');
+ // The batch tool goes through the same permission gate and the same single-file registration action.
+ const batch='elettro_register_brand_files';
+ const batchArgs={brandSlug:'therasbox',confirmed:true,items:[{path:args.path,metadata:{title:'Cereal Milk'}}]};
+ assert.ok(!(await rpc('reader','tools/list')).result.tools.some(tool=>tool.name===batch));
+ assert.equal((await rpc('reader','tools/call',{name:batch,arguments:batchArgs})).error.code,-32601);
+ const before=calls.length;
+ const batchReply=await rpc('writer','tools/call',{name:batch,arguments:batchArgs});
+ assert.equal(calls[before].action,'register-existing-dropbox-asset');
+ assert.equal(calls[before].brandSlug,'therasbox');
+ assert.equal(batchReply.result.structuredContent.outcomes[0].outcome,'registered');
+ assert.equal(batchReply.result.structuredContent.outcomes[0].reviewLabel,'Needs Final Review');
 });

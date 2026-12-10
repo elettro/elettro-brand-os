@@ -24,6 +24,8 @@ export const MCP_TOOLS:ToolDefinition[]=[
   inputSchema:schema({assetId},["assetId"])},
  {name:"elettro_check_brand_file",description:"Check whether an existing Dropbox file is registered in Elettro, using Dropbox ID and path. Read-only.",permission:"assets:read",action:"inspect_brand_registration",
   inputSchema:schema({path:{type:"string",description:"Full Dropbox file path inside the selected brand"}},["path"])},
+ {name:"elettro_scan_brand_folder",description:"List the files in one brand Dropbox folder with each file's Dropbox ID, size, content hash and whether it is already registered in Elettro. Use this first to find new files. Read-only.",permission:"assets:read",action:"scan_folder",
+  inputSchema:schema({path:{type:"string",description:"Full Dropbox folder path inside the selected brand; defaults to the brand root"},recursive:{type:"boolean",description:"Also list files in sub-folders"},limit:{type:"integer",minimum:1,maximum:100},offset:{type:"integer",minimum:0}},[])},
  {name:"elettro_prepare_file_intake",description:"Read-only preview: recommend an existing brand Dropbox folder and draft metadata for a file the user attached. Never uploads or edits.",permission:"assets:read",action:"prepare_chat_file_intake",chatgptOnly:true,
   _meta:{"openai/fileParams":["file"]},
   inputSchema:schema({file:chatFile,filename:{type:"string"},folder:{type:"string",description:"Exact existing Dropbox destination folder, optional when recommending"},metadata:{type:"object",description:"Proposed title, topic, content group, creative family, creative notes, tags and priority; the model may enrich after inspecting the user-supplied file"}},["file"])},
@@ -48,6 +50,8 @@ export const MCP_TOOLS:ToolDefinition[]=[
   inputSchema:schema({path:{type:"string"},metadata:{type:"object"},confirmed:approval},["path","confirmed"])},
  {name:"elettro_register_existing_brand_asset",description:"Register an existing Dropbox file with metadata, without uploading. New assets need approval; retries return the existing asset ID without editing it. Requires confirmation.",permission:"assets:register",action:"register_existing_asset",
   inputSchema:schema({path:{type:"string",description:"Full existing Dropbox file path inside the brand"},metadata:{type:"object",description:"Title, topic, contentGroup, creativeFamily, creativeNotes, tags or priority"},confirmed:approval},["path","metadata","confirmed"])},
+ {name:"elettro_register_brand_files",description:"Register up to 25 files that are already in the brand's Dropbox folder, each with its own metadata, in one approved request. Files stay where they are; nothing is uploaded. New assets wait in Needs Final Review. A file that is already registered keeps its asset ID and existing metadata, and only gains the requested tags and empty fields. Returns a verified result per file. Does not approve, schedule or publish.",permission:"assets:register",action:"batch_register_existing_assets",
+  inputSchema:schema({items:{type:"array",minItems:1,maxItems:25,items:{type:"object",properties:{path:{type:"string",description:"Full existing Dropbox file path inside the brand"},metadata:{type:"object",description:"Title, topic, contentGroup, creativeFamily, creativeNotes, tags or priority"}},required:["path","metadata"],additionalProperties:false}},confirmed:approval},["items","confirmed"])},
  {name:"elettro_list_brand_folders",description:"List Dropbox directories for the specified brand",permission:"folders:read",action:"list_folders",
   inputSchema:schema({path:{type:"string"}},[])},
  {name:"elettro_create_brand_folder",description:"Create a folder in the selected brand with approval",permission:"folders:write",action:"create_folder",
@@ -79,7 +83,7 @@ export function toolsForClient(identity:McpIdentity){
    // registry or Dropbox, making read-only client review more predictable.
    annotations:readOnly
     ? {readOnlyHint:true,destructiveHint:false,idempotentHint:true}
-    : t.action==="register_existing_asset"
+    : t.action==="register_existing_asset"||t.action==="batch_register_existing_assets"
       ? {readOnlyHint:false,destructiveHint:false,idempotentHint:true}
       : {readOnlyHint:false,destructiveHint:true,idempotentHint:false},
    inputSchema:{...t.inputSchema,properties:{...t.inputSchema.properties,brandSlug:{...brandSlug,enum:t.permission==="assets:register"?identity.brandSlugs.filter(slug=>slug!=="creative-assets"):identity.brandSlugs}}}
