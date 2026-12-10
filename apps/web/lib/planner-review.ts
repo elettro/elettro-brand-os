@@ -5,11 +5,12 @@ const apiBaseUrl =
   process.env.NEXT_PUBLIC_BRAND_OS_API_BASE_URL ||
   "https://zkjngy7rdd.execute-api.us-east-1.amazonaws.com";
 
-// Brands that appear on the Review page: the Connect Meta brands, plus Neckermann Strom (no Meta login yet, but it has posts to review).
+// Brands that appear on the Review page: the Connect Meta brands, plus Reggae.Land (its YouTube channel; Dean 2026-12-10).
+// The google-review demo brand was retired 2026-12-10.
 import { META_BRANDS } from "@/lib/meta-connect";
-export const REVIEW_BRANDS = [...META_BRANDS, "google-review"];
+export const REVIEW_BRANDS = [...META_BRANDS, "reggaeland"];
 
-// Holidays tab: the seven brands with pictures (Google Review is dormant; Dean Palermo, Rompe and Reggae.Land skipped on request). A brand with no database row simply shows nothing.
+// Holidays tab: the seven brands with pictures (Dean Palermo, Rompe and Reggae.Land skipped on request). A brand with no database row simply shows nothing.
 export const HOLIDAY_BRANDS = ["stashbox", "elettro", "solarmeister", "neckermann-strom", "weightlossdavie", "therasbox", "pianomusicsoothing"];
 export const HOLIDAYS = [
   { key: "halloween", name: "Halloween", label: "Oct 31" },

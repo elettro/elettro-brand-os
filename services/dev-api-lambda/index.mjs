@@ -9,7 +9,7 @@ import {runAddSectorMatchTag} from "./planner-sector-tags.mjs";
 import {runBackfillProductLinks} from "./product-links-backfill.mjs";
 import {runSharedStockGraphicsSetup,runSharedStockGraphicsTagging,LIBRARY_GRAPHICS_ROOT,LIBRARY_VIDEO_ROOTS} from "./shared-stock-graphics.mjs";
 import {runDocumentAssetKindSetup} from "./document-asset-kind.mjs";
-import {createBrand} from "./brand-create.mjs";
+import {createBrand, retireBrand} from "./brand-create.mjs";
 import {runMultiCamSetup, handleMultiCam} from "./multicam.mjs";
 import {runLinkTrackingSetup, handleLinks} from "./link-tracking.mjs";
 import { runPerformance } from "./performance.mjs";
@@ -1676,6 +1676,7 @@ export const handler = async (event = {}) => {
   if(event.action === "merge-duplicate-accounts-20261031" && !event.requestContext && !event.rawPath && !event.path) return mergeDuplicateAccounts(event,connectDatabase,json);
   // IAM-only: create a brand row (dry-run unless mode:"apply").
   if(event.action === "create-brand-20261031" && !event.requestContext && !event.rawPath && !event.path) return createBrand(event,connectDatabase,json);
+  if(event.action === "retire-brand-20261210" && !event.requestContext && !event.rawPath && !event.path) return retireBrand(event,connectDatabase,json);
   // IAM-only: create the Elettro MultiCam tables (dry-run unless mode:"apply").
   if (event.action === "refill-carousel-slides-20261107" && !event.requestContext && !event.rawPath && !event.path) return runCarouselRefill(event, connectDatabase, json);
   if (event.action === "setup-link-tracking-20261107" && !event.requestContext && !event.rawPath && !event.path) return runLinkTrackingSetup(event, connectDatabase, json);

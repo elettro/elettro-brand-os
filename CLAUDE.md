@@ -2,7 +2,9 @@
 
 Elettro OS (a.k.a. EPE, the Elettro Publishing Engine) is a multi-brand publishing system for Dean Palermo's
 brands (Stashbox, SolarMeister, Elettro, TheraSbox, Neckermann Strom, WeightLossDavie, Piano Music Soothing, Reggae.Land,
-Dean Palermo, Rompe (added 2026-10-31), plus `google-review`, an isolated demo brand for Google's API reviewer). Pipeline:
+Dean Palermo, Rompe (added 2026-10-31). The `google-review` demo brand for Google's API reviewer was retired 2026-12-10: hidden from the web app,
+its Brand row set to `retired` by IAM-only `retire-brand-20261210` (`brand-create.mjs`; never deletes), and its YouTube channel @reggaelandmusic moved to Reggae.Land;
+the Lambdas' Dropbox root lists and metrics exclusions still name it, harmlessly). Pipeline:
 
     Dropbox library → ingest + metadata → approval → Content Pool → planner → platform treatment
       → scheduled publish → PublicationLedger → analytics

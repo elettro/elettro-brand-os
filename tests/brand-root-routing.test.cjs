@@ -14,7 +14,9 @@ test("six brands use the consolidated media root",()=>{
  const upload = read("services/dev-api-lambda/dropbox-upload-session.mjs");
  for(const brand of brands){
   const want = "/1---elettro-brand-os/brands/"+brand;
-  for(const [source,body] of [["config",config],["API",api],["DB",db],["upload",upload]]){
+  // google-review was retired 2026-12-10: gone from the web config, still routed by the Lambdas (harmless).
+  const sources = brand === "google-review" ? [["API",api],["DB",db],["upload",upload]] : [["config",config],["API",api],["DB",db],["upload",upload]];
+  for(const [source,body] of sources){
    assert.ok(body.includes(want),source+" missing "+want);
   }
  }
