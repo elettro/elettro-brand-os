@@ -163,3 +163,12 @@ test("the route sends both tools through the brand check, and the scan never lea
  assert.match(scan,/registrationCandidates\(config\.id, String\(file\.id\)\)/);
  assert.ok(!/bulk-update|create_folder|upload|move/.test(scan));
 });
+
+test("files registered on purpose are approved and planner-ready at once (Dean 2026-12-10), not left in review", async () => {
+ const { readFileSync } = await import("node:fs");
+ const src = readFileSync(new URL("../services/dev-api-lambda/index.mjs", import.meta.url), "utf8");
+ const insert = src.slice(src.indexOf("if (registerExisting) {"), src.indexOf("} else {", src.indexOf("if (registerExisting) {")));
+ assert.match(insert, /'ready','reviewed','approved'/);
+ assert.match(insert, /"firstApprovedAt"/);
+ assert.doesNotMatch(insert, /needs_review/);
+});

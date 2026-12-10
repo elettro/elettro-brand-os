@@ -145,6 +145,6 @@ export async function batchRegisterExistingAssets(input:unknown,deps:RegisterBat
   verified,conflicts:count("conflict"),invalid:count("invalid_path"),failed:count("failed"),notAttempted,
   outcomes,
   note:(notAttempted?"Time ran out before "+notAttempted+" file(s) were started. Send only those again; finished files are safe to repeat. ":"")+
-   "New files wait in Needs Final Review until the owner approves them. Nothing was uploaded, moved, scheduled or published."
+   "New files are approved and can be planned; already registered files keep their own approval. Nothing was uploaded, moved, scheduled or published."
  };
 }

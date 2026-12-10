@@ -1592,12 +1592,14 @@ async function completeDropboxUpload(event, registerExisting = false){
         return json(503,{ok:false,error:"Dropbox identity migration is required before creating assets"});
       }
       const fields = normalizeBulkMetadata(metadata);
+      // Dean, 2026-12-10: a file registered on purpose (by the owner or a client, through ChatGPT/Claude) is final, so it is
+      // approved and planner-ready at once (approved + ready + firstApprovedAt), like tag-assets markApproved. No review queue.
       result = await client.query(`INSERT INTO "Asset" (
         "brandId","sourceType","sourceExternalId","sourceUrl","sourcePath","sourcePathLower","sourceMetadata",
         "filename","mimeType","fileSizeBytes","kind","ingestStatus","enrichmentStatus","approvalStatus",
-        "title","topic","contentGroup","creativeFamily","creativeNotes","tags","priority","contentHash","updatedAt")
-        VALUES ($1,'dropbox',$2,$3,$3,lower($3),$4::jsonb,$5,$6,$7,$8::"AssetKind",'raw','pending','needs_review',
-                $9,$10,$11,$12,$13,$14,$15,$16,CURRENT_TIMESTAMP)
+        "title","topic","contentGroup","creativeFamily","creativeNotes","tags","priority","contentHash","firstApprovedAt","updatedAt")
+        VALUES ($1,'dropbox',$2,$3,$3,lower($3),$4::jsonb,$5,$6,$7,$8::"AssetKind",'ready','reviewed','approved',
+                $9,$10,$11,$12,$13,$14,$15,$16,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
         ON CONFLICT ((COALESCE("sourceExternalId", "sourceFileId"))) WHERE "sourceType" = 'dropbox'
         DO NOTHING RETURNING "id","filename","ingestStatus","approvalStatus","enrichmentStatus"`,[
         brandId,verified.id,verified.path,sourceMetadata,filename,mimeType,String(verified.size),kind,
