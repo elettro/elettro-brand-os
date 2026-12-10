@@ -304,7 +304,7 @@ export function templateCopy(f, seed) {
       : `${f.album ? `From ${f.album}. ` : ""}Follow Stashbox on Spotify: ${cta}`;
   }
   const hashtags = hashtagsFor(f).slice(0, LIMITS[f.destination]?.hashtags ?? 5);
-  const caption = `${hook}\n${body}${f.subscribeReminder ? `\n${f.subscribeReminder}` : ""}`;
+  const caption = withRadioAppLine(`${hook}\n${body}${f.subscribeReminder ? `\n${f.subscribeReminder}` : ""}`, f, seed);
   return {
     status: "ready", source: "template", angle: f.sector === "live-shows" ? "moment" : "audience", hook,
     caption: f.destination === "youtube" ? null : caption,
@@ -313,6 +313,28 @@ export function templateCopy(f, seed) {
     description: f.destination === "youtube" ? `${caption}\n\n${hashtags.join(" ")}` : null,
     hashtags, primaryLink: f.primaryLink, onScreenText: null, notes: []
   };
+}
+
+// Stashbox Radio app promo (Dean, 2026-12-10): a Stashbox brand-wide rule, mentioned often but not on every post.
+// About one Stashbox template post in three gets one short line, chosen from the post's seed so a replan keeps it.
+// No URL (links are checked against records, X takes none); never on plain posts or merch, and only when it fits the network's limit.
+const RADIO_APP_LINES = [
+  "Listen anywhere with the Stashbox Radio app on the App Store.",
+  "Take Stashbox Radio with you: get the app on the App Store.",
+  "Stashbox Radio is on iPhone too. Find it on the App Store."
+];
+export function radioAppLine(seed, brandSlug = "stashbox") {
+  if (brandSlug && brandSlug !== "stashbox") return null;
+  return pick(seed + "radio-app", [true, false, false]) ? pick(seed + "radio-app-line", RADIO_APP_LINES) : null;
+}
+function withRadioAppLine(caption, f, seed) {
+  // Product posts keep their one job (the product), so merch never carries it.
+  if (!caption || f.promotional === false || f.sector === "merch") return caption;
+  const line = radioAppLine(seed, f.brandSlug || "stashbox");
+  if (!line) return caption;
+  const next = `${caption}\n${line}`;
+  // Mastodon's worker adds the AI disclosure at publish time (about 20 characters), so keep room for it.
+  return captionFits(f.destination, f.destination === "mastodon" ? next + " ".repeat(20) : next) ? next : caption;
 }
 
 /** A clip with no link or ask: X posts above the promo cap, and posts whose pillar link is missing. */
@@ -344,8 +366,8 @@ function plainCopy(f, seed) {
     "Follow Stashbox for more.", "More from Stashbox every week. Follow along.", "South Florida's Stashbox. Follow for more."
   ]);
   const limit = LIMITS[f.destination]?.caption || 2200;
-  const caption = [hook, contextLine, ask].filter(Boolean).reduce((text, line) =>
-    !text ? line : `${text}\n${line}`.length <= limit ? `${text}\n${line}` : text, "");
+  const caption = withRadioAppLine([hook, contextLine, ask].filter(Boolean).reduce((text, line) =>
+    !text ? line : `${text}\n${line}`.length <= limit ? `${text}\n${line}` : text, ""), f, seed);
   // YouTube posts are a title plus a description; everything else is a caption.
   const youtube = f.destination === "youtube";
   return { status: "ready", source: "template", angle: "moment", hook, caption: youtube ? null : caption,
@@ -470,6 +492,13 @@ export function songLinkCopy(asset, slot, songFacts = {}, brandSlug = "stashbox"
   // Mastodon has no link field: its worker adds the URL at the end, so leave room for it (a link counts as 23 characters).
   const limits = LIMITS[slot.destination] || {};
   const hashtags = (SONG_LINK_TAGS[brandSlug] || SONG_LINK_TAGS.stashbox).slice(0, limits.hashtags ?? 3);
+  // Stashbox's own song links also carry the Radio app line about one post in three (Mastodon keeps room for its URL + AI disclosure).
+  const appLine = radioAppLine(seed, brandSlug);
+  if (appLine) {
+    const reserve = slot.destination === "mastodon" ? 45 : 0;
+    const withApp = [...lines, appLine].join("\n");
+    if (captionFits(slot.destination, withApp + " ".repeat(reserve))) lines.push(appLine);
+  }
   const caption = lines.join("\n");
   const titled = slot.destination === "pinterest";
   const copy = {

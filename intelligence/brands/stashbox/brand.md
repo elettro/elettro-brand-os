@@ -99,6 +99,12 @@ close any post where the platform sections allow it. **Spotify** leads only
 inside streaming posts, as the most common platform when mentioning our
 songs; it is not an overall priority.
 
+## Stashbox Radio app
+
+Dean, 2026-12-10: mention the Stashbox Radio iPhone app (App Store) in about
+one post in three, as a short extra line ("Listen anywhere with the Stashbox
+Radio app on the App Store."). Not on plain posts; no URL for it.
+
 ## Sector priority
 
 Seven sectors, highest priority first. Shares are in `policy.json`.
