@@ -52,3 +52,23 @@ test("Stashbox song link posts sometimes carry the app line; The Ras Box never",
   }
   assert.ok(stash > 10 && stash < 60, `stashbox ${stash}`);
 });
+
+test("Stashbox template wordings: three variations per spot, never 'null' or 'undefined', all pass validateCopy", () => {
+  const noSong = { id: "n1", filename: "clip.mp4", kind: "video", tags: ["live"], title: "" };
+  const tee = { id: "m1", filename: "tee.jpg", kind: "image", tags: ["merch"], title: "Rastaman Tee" };
+  const cases = [["live-shows", song], ["radio", song], ["radio", noSong], ["streaming", song], ["streaming", noSong], ["merch", tee], ["live-shows", noSong]];
+  for (const [sector, asset] of cases) {
+    for (const destination of ["instagram", "facebook", "bluesky", "pinterest", "youtube"]) {
+      const seen = new Set();
+      for (let i = 0; i < 60; i++) {
+        const f = { ...postFacts(asset, { sector, destination, placement: "post", synthetic: false }, {}, links), brandSlug: "stashbox" };
+        const copy = templateCopy(f, `v-${i}`);
+        const text = [copy.caption, copy.title, copy.description].filter(Boolean).join("\n");
+        assert.ok(!/\bnull\b|\bundefined\b/.test(text), `${sector}/${destination}: ${text}`);
+        assert.deepEqual(validateCopy(copy, f), [], `${sector}/${destination}: ${text}`);
+        seen.add(copy.caption || copy.description);
+      }
+      assert.ok(seen.size >= 3, `${sector}/${destination}: only ${seen.size} different captions`);
+    }
+  }
+});

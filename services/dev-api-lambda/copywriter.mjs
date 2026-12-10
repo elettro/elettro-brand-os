@@ -269,25 +269,31 @@ export function templateCopy(f, seed) {
       `${songLine || "This one"}, the ${f.show || "Stashbox"} way${where}.`,
       `${f.show || "Stashbox"} plays ${songLine || "it live"}${where}.`
     ]);
-    body = `Booking venues and events in South Florida. ${f.linksInCaptionAreClickable ? `Book the show: ${cta}` : cta}` +
+    const bookLine = pick(seed + "cta", [
+      "Booking venues and events in South Florida.",
+      "Now booking South Florida venues, private parties and events.",
+      "Want this at your venue or event in South Florida?"
+    ]);
+    body = `${bookLine} ${f.linksInCaptionAreClickable ? `Book the show: ${cta}` : cta}` +
       (f.bookingEmail ? ` Or email ${f.bookingEmail}.` : "");
   } else if (f.sector === "radio" && !f.songHasRadioPage) {
     // The song isn't on Stashbox Radio; the link is the radio itself, so the ask is "more music", not this song.
-    hook = pick(seed, [`${songLine || "Stashbox"}.`, `${songLine ? `${songLine}, by ` : ""}Stashbox.`]);
+    hook = pick(seed, [`${songLine || "Stashbox"}.`, `${songLine ? `${songLine}, by ` : ""}Stashbox.`, `${songLine || "This one"}, from Stashbox.`]);
     body = pick(seed + "cta", [
       `More Stashbox music on Stashbox Radio, free to listen. ${cta}`,
       `More originals on Stashbox Radio, no login needed. ${cta}`,
       `Hear more on Stashbox Radio. Join free for the dynamic videos. ${cta}`
     ]);
   } else if (f.sector === "radio") {
-    hook = pick(seed, [`${songLine || "New Stashbox song"}.`, `Now on Stashbox Radio: ${songLine}.`, `${songLine}, by Stashbox.`]);
+    const radioSong = songLine || "a Stashbox song";
+    hook = pick(seed, [`${songLine || "New Stashbox song"}.`, `Now on Stashbox Radio: ${radioSong}.`, `${songLine || "This song"}, by Stashbox.`]);
     body = pick(seed + "cta", [
       `Listen free on Stashbox Radio, no login needed. ${cta}`,
       `Play the full song on Stashbox Radio. Join free for the dynamic videos. ${cta}`,
       `Full song on Stashbox Radio. Free members get the videos and their own playlists. ${cta}`
     ]);
   } else if (f.sector === "merch" && f.product) {
-    hook = `${f.product}.`;
+    hook = pick(seed, [`${f.product}.`, `${f.product}, from Stashbox.`, `Stashbox merch: ${f.product}.`]);
     body = pick(seed + "cta", [
       `New in the Stashbox merch store. ${cta}`,
       `Now in the Stashbox store. ${cta}`,
@@ -296,12 +302,15 @@ export function templateCopy(f, seed) {
   } else if (f.destination === "pinterest" && f.sector !== "streaming") {
     // Pinterest only: merch, blog and other sectors pin to the store or the brand site.
     hook = `${songLine || "Stashbox"}${f.show ? `, ${f.show}` : ""}.`;
-    body = f.sector === "merch" ? `Stashbox merch. ${cta}` : `More from Stashbox. ${cta}`;
+    body = `${f.sector === "merch"
+      ? pick(seed + "cta", ["Stashbox merch.", "From the Stashbox merch store.", "Official Stashbox merch."])
+      : pick(seed + "cta", ["More from Stashbox.", "More Stashbox music and shows.", "See more from Stashbox."])} ${cta}`;
   } else {
-    hook = pick(seed, [`${songLine || "Stashbox"}.`, `${songLine}, out now.`, `Stream ${songLine}.`]);
+    // A clip with no song name still gets a full sentence (never "null, out now.").
+    hook = pick(seed, songLine ? [`${songLine}.`, `${songLine}, out now.`, `Stream ${songLine}.`] : ["Stashbox.", "Stashbox originals.", "Stream Stashbox."]);
     body = f.songHasOwnStreamingLink
-      ? `Listen on Spotify: ${cta}`
-      : `${f.album ? `From ${f.album}. ` : ""}Follow Stashbox on Spotify: ${cta}`;
+      ? `${pick(seed + "cta", ["Listen on Spotify:", "Stream it on Spotify:", "Play it on Spotify:"])} ${cta}`
+      : `${f.album ? `From ${f.album}. ` : ""}${pick(seed + "cta", ["Follow Stashbox on Spotify:", "Find Stashbox on Spotify:", "More Stashbox on Spotify:"])} ${cta}`;
   }
   const hashtags = hashtagsFor(f).slice(0, LIMITS[f.destination]?.hashtags ?? 5);
   const caption = withRadioAppLine(`${hook}\n${body}${f.subscribeReminder ? `\n${f.subscribeReminder}` : ""}`, f, seed);
