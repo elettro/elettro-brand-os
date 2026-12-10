@@ -29,6 +29,10 @@ export const MAX_IMAGES = 4;
 export const IMAGE_BYTE_LIMIT = 16 * 1024 * 1024; // mastodon.social
 export const VIDEO_BYTE_LIMIT = 99 * 1024 * 1024; // mastodon.social
 export const MAX_ALT = 1500;
+// AI disclosure (Dean 2026-12-10): every Mastodon post, for every brand and post type, ends with this line. Space for it
+// is reserved before the caption is cut, so a post still fits in 500 characters.
+export const AI_DISCLOSURE = "🤖 AI-assisted";
+const DISCLOSURE_TAIL = "\n\n" + AI_DISCLOSURE;
 const PLACEMENTS = ["post", "carousel", "video", "songlink"];
 const POSTS_PER_TICK = 1;
 const POLL_MS = 3000;
@@ -56,14 +60,23 @@ export function complianceProblems(text) {
   return MENTION.test(String(text)) ? ["a scheduled Mastodon post may not @mention another account (automated notifications count as spam)"] : [];
 }
 
-/** Planner caption plus up to three #tags, within 500 characters (the caption is cut, never the tags). */
+/** Text plus the AI disclosure as its very last line (added once; the text is cut to make room). */
+export function withDisclosure(text) {
+  const body = String(text || "").trim();
+  if (body.endsWith(AI_DISCLOSURE)) return truncate(body, MAX_TEXT);
+  if (!body) return AI_DISCLOSURE;
+  return truncate(body, MAX_TEXT - chars(DISCLOSURE_TAIL)) + DISCLOSURE_TAIL;
+}
+
+/** Planner caption plus up to three #tags and the AI disclosure, within 500 characters (the caption is cut, never the tags). */
 export function postText(caption, hashtags = []) {
   const tags = (hashtags || []).map((h) => String(h).replace(/^#/, "").replace(/[^\p{L}\p{N}_]/gu, "")).filter(Boolean).slice(0, MAX_TAGS);
   const body = String(caption || "").trim();
-  if (!tags.length) return truncate(body, MAX_TEXT);
+  const room = MAX_TEXT - chars(DISCLOSURE_TAIL);
+  if (!tags.length) return withDisclosure(truncate(body, room));
   const suffix = "\n\n" + tags.map((t) => "#" + t).join(" ");
-  if (chars(suffix) >= MAX_TEXT) return truncate(body, MAX_TEXT);
-  return (truncate(body, MAX_TEXT - chars(suffix)) + suffix).trim();
+  if (chars(suffix) >= room) return withDisclosure(truncate(body, room));
+  return withDisclosure((truncate(body, room - chars(suffix)) + suffix).trim());
 }
 
 // ---------- requests ----------
@@ -84,10 +97,12 @@ const ACCOUNT_KEY = /^[A-Za-z0-9_.-]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
 export function postRequest(event) {
   const brand = String(event.brand || "");
   if (!/^[a-z0-9-]{2,40}$/.test(brand)) throw new Error("brand must be a brand slug such as stashbox");
-  const text = String(event.text || "").trim();
-  if (chars(text) > MAX_TEXT) throw new Error(`text allows up to ${MAX_TEXT} characters`);
+  const written = String(event.text || "").trim();
+  const limit = MAX_TEXT - chars(DISCLOSURE_TAIL);
+  if (chars(written) > limit && !written.endsWith(AI_DISCLOSURE)) throw new Error(`text allows up to ${limit} characters (the AI disclosure line takes the rest of Mastodon's ${MAX_TEXT})`);
   const paths = (Array.isArray(event.dropboxPaths) ? event.dropboxPaths : event.dropboxPath ? [event.dropboxPath] : []).map(safePath);
-  if (!paths.length && !text) throw new Error("a post needs text, Dropbox images, a Dropbox video, or both");
+  if (!paths.length && !written) throw new Error("a post needs text, Dropbox images, a Dropbox video, or both");
+  const text = withDisclosure(written);
   if (paths.length > MAX_IMAGES) throw new Error(`a Mastodon post holds up to ${MAX_IMAGES} images`);
   if (!paths.length) return { brand, text, kind: "text", paths };
   if (paths.every((p) => IMAGE.test(p))) return { brand, text, kind: "images", paths };
@@ -113,7 +128,7 @@ export function requestFromPost(post) {
     if (/https?:\/\//i.test(String(post.caption || ""))) throw new Error("a song link caption must not contain a URL; the link is added here");
     const link = url.toString();
     const tags = (post.hashtags || []).map((h) => String(h).replace(/^#/, "").replace(/[^\p{L}\p{N}_]/gu, "")).filter(Boolean).slice(0, MAX_TAGS);
-    const tail = `\n${link}` + (tags.length ? "\n\n" + tags.map((t) => "#" + t).join(" ") : "");
+    const tail = `\n${link}` + (tags.length ? "\n\n" + tags.map((t) => "#" + t).join(" ") : "") + DISCLOSURE_TAIL;
     const body = truncate(String(post.caption || "").trim(), MAX_TEXT - chars(tail));
     if (!body) throw new Error("the song link post has no write-up");
     return { brand: "planner", text: body + tail, kind: "text", paths: [], alt: "", accountKey, idempotencyKey };
