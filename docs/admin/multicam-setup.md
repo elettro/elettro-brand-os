@@ -33,6 +33,12 @@ Spec: "Stashbox app filming" in `docs/multicam/ELETTRO-MULTICAM-SPEC.md`. After 
 3. Nothing new in AWS otherwise: the app's PUT is covered by the role's `s3:PutObject`, and phones upload natively
    (no browser CORS). The web route `/api/multicam/app` deploys with Amplify like every page.
 
+## App on/off via the public checkbox (2026-12-10)
+
+New signed-out app op `app-config` (no new tables or columns). After merge: deploy the dev-api from the "Build DEV API
+Lambda" artifact of the merge commit (`docs/admin/deploy-dev-api-lambda.md`); no setup run needed. Until it is deployed
+the app gets an error from `app-config` and keeps "Film the show" hidden.
+
 ## Facts checked
 
 - dev-api `elettro-brand-os-dev-api`: `ASSET_UPLOAD_BUCKET=elettro-brand-os-dev-assets`, no `MULTICAM_BUCKET`, 256 MB / 60 s, in the VPC.

@@ -359,6 +359,14 @@ function appWorld({ session: over = {} } = {}) {
   return { call, session, songs, clips, blocked, signed };
 }
 
+test("app-config: Film the show appears only while a show is public, signed out too", async () => {
+  const w = appWorld();
+  assert.deepEqual((await w.call({ op: "app-config", appUser: undefined })).body, { ok: true, filming: true });
+  w.session.public = false;
+  assert.equal((await w.call({ op: "app-config", appUser: undefined })).body.filming, false);
+  assert.equal((await w.call({ op: "app-config", brand: "nope" })).status, 404);
+});
+
 test("app ops need a signed-in app user", async () => {
   const w = appWorld();
   assert.equal((await w.call({ op: "app-shows", appUser: undefined })).status, 401);

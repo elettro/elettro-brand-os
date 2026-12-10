@@ -316,8 +316,11 @@ export const HOST_OPS = [
 ];
 export const BAND_OPS = ["join", "band-add-song", "start-upload", "complete-upload", "abort-upload"];
 export const APP_OPS = [
-  "app-shows", "app-session", "app-live", "app-start-upload", "app-retry-upload", "app-complete-upload", "app-abort-upload", "app-my-clips"
+  "app-shows", "app-session", "app-live", "app-start-upload", "app-retry-upload", "app-complete-upload", "app-abort-upload", "app-my-clips",
+  "app-config"
 ];
+// App ops that work signed out: app-config only says whether any show is open for filming in the app.
+export const PUBLIC_APP_OPS = ["app-config"];
 
 let s3Client;
 function s3() { return (s3Client ||= new S3Client({})); }
@@ -328,7 +331,7 @@ class Bad extends Error { constructor(status, message) { super(message); this.st
 export async function handleMultiCam(body, connectDatabase, json, deps = {}) {
   const op = String(body?.op || "");
   if (!HOST_OPS.includes(op) && !BAND_OPS.includes(op) && !APP_OPS.includes(op)) return json(400, { ok: false, error: "Unknown MultiCam op" });
-  if (APP_OPS.includes(op) && !cleanAppUser(body.appUser)) return json(401, { ok: false, error: "Sign in to Stashbox to film" });
+  if (APP_OPS.includes(op) && !PUBLIC_APP_OPS.includes(op) && !cleanAppUser(body.appUser)) return json(401, { ok: false, error: "Sign in to Stashbox to film" });
   const ctx = { s3: deps.s3 || s3(), presign: deps.presign || getSignedUrl, bucket: deps.bucket ?? bucketName(), now: deps.now || (() => new Date()) };
   let client;
   try {
@@ -680,13 +683,20 @@ async function appOp(op, body, client, ctx) {
   const appUser = cleanAppUser(body.appUser);
   const brand = await brandBySlug(client, body.brand);
 
+  // Shows the host ticked "Public in the Stashbox app" that are still open or taking late clips.
+  const publicShows = async () => (await client.query(
+    `SELECT * FROM "MultiCamSession" WHERE "brandId"=$1 AND "public"=true
+       AND (("status"='open' AND "expiresAt">$2) OR "uploadsUntil">$2)
+     ORDER BY "sessionDate" DESC, "createdAt" DESC LIMIT 30`,
+    [brand.id, now]
+  )).rows;
+
+  // Signed out too (2026-12-10): the app shows "Film the show" only while at least one show is public, so the
+  // host's per-session checkbox is the on/off switch and the app needs no update to turn it on.
+  if (op === "app-config") return { filming: (await publicShows()).length > 0 };
+
   if (op === "app-shows") {
-    const rows = (await client.query(
-      `SELECT * FROM "MultiCamSession" WHERE "brandId"=$1 AND "public"=true
-         AND (("status"='open' AND "expiresAt">$2) OR "uploadsUntil">$2)
-       ORDER BY "sessionDate" DESC, "createdAt" DESC LIMIT 30`,
-      [brand.id, now]
-    )).rows;
+    const rows = await publicShows();
     return {
       serverTime: now.toISOString(),
       shows: rows.map((row) => {
