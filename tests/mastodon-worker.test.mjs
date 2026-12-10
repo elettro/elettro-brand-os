@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { postText, complianceProblems, requestFromPost, postRequest, uploadMedia, publish, publishingTick, account, MAX_TEXT } from "../services/mastodon-lambda/index.mjs";
+import { postText, complianceProblems, requestFromPost, postRequest, uploadMedia, publish, publishingTick, account, MAX_TEXT, AI_DISCLOSURE, withDisclosure } from "../services/mastodon-lambda/index.mjs";
 
 const REC = { accessToken: "tok", instance: "mastodon.social", acct: "stashboxcom", accountId: "1", brand: "stashbox" };
 const PATH = "/1---elettro-brand-os/brands/stashbox/a.jpg";
@@ -8,9 +8,22 @@ const post = (over = {}) => ({ id: "p1", placement: "post", caption: "Hello", ha
 const jsonResponse = (status, body) => ({ status, ok: status >= 200 && status < 300, json: async () => body });
 
 test("postText adds up to three tags and never passes 500 characters", () => {
-  assert.equal(postText("Hi", ["a", "#b c", "d", "e"]), "Hi\n\n#a #bc #d");
+  assert.equal(postText("Hi", ["a", "#b c", "d", "e"]), "Hi\n\n#a #bc #d\n\n🤖 AI-assisted");
   const long = postText("x".repeat(600), ["tag"]);
-  assert.ok([...long].length <= MAX_TEXT && long.endsWith("#tag"));
+  assert.ok([...long].length <= MAX_TEXT && long.endsWith("#tag\n\n" + AI_DISCLOSURE));
+});
+
+test("every Mastodon post ends with the AI disclosure, once, within 500 characters", () => {
+  assert.equal(postText("Hi"), "Hi\n\n" + AI_DISCLOSURE);
+  assert.equal(withDisclosure(withDisclosure("Hi")), "Hi\n\n" + AI_DISCLOSURE);
+  for (const p of [post(), post({ placement: "video", dropboxPath: PATH.replace("a.jpg", "v.mp4"), caption: "y".repeat(700) })]) {
+    const { text } = requestFromPost(p);
+    assert.ok(text.endsWith(AI_DISCLOSURE) && [...text].length <= MAX_TEXT);
+  }
+  assert.equal(postRequest({ brand: "stashbox", text: "hi" }).text, "hi\n\n" + AI_DISCLOSURE);
+  assert.equal(postRequest({ brand: "stashbox", dropboxPaths: [PATH] }).text, AI_DISCLOSURE);
+  const max = postRequest({ brand: "stashbox", text: "x".repeat(MAX_TEXT - [...("\n\n" + AI_DISCLOSURE)].length) }).text;
+  assert.equal([...max].length, MAX_TEXT);
 });
 
 test("scheduled posts may not @mention accounts", () => {
@@ -36,6 +49,7 @@ test("requests: photo, multi-photo and video; slide counts and file types are ch
 test("manual posts: text only, images, or one video", () => {
   assert.equal(postRequest({ brand: "stashbox", text: "hi" }).kind, "text");
   assert.throws(() => postRequest({ brand: "stashbox", text: "x".repeat(501) }), /500/);
+  assert.throws(() => postRequest({ brand: "stashbox", text: "x".repeat(495) }), /AI disclosure/);
   assert.throws(() => postRequest({ brand: "stashbox", dropboxPaths: [PATH, PATH.replace("a.jpg", "v.mp4")] }), /not both/);
 });
 

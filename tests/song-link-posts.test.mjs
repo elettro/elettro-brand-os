@@ -148,6 +148,7 @@ test("Mastodon: no link field, so the URL is on its own line and no media is att
   assert.equal(request.kind, "text");
   assert.deepEqual(request.paths, []);
   assert.ok(request.text.includes(`\n${SHARE}`));
+  assert.ok(request.text.endsWith(mastodon.AI_DISCLOSURE));
   assert.ok(request.text.length <= 500);
 });
 
