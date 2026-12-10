@@ -1,4 +1,5 @@
 import {moveBrandFolder,repairClaudeTestStatus} from "./claude-folder-ops.mjs";
+import {relinkMovedDropboxFile} from "./dropbox-file-relink.mjs";
 import {runBrandMediaReset} from "./brand-media-reset.mjs";
 import {runBrandRootMigration} from "./brand-root-migration.mjs";
 import { configurePlannerBrand, runPlanWeek, runPlanWeeks, approvePlannerWeek } from "./planner-v2-db.mjs";
@@ -1594,14 +1595,14 @@ async function completeDropboxUpload(event, registerExisting = false){
       result = await client.query(`INSERT INTO "Asset" (
         "brandId","sourceType","sourceExternalId","sourceUrl","sourcePath","sourcePathLower","sourceMetadata",
         "filename","mimeType","fileSizeBytes","kind","ingestStatus","enrichmentStatus","approvalStatus",
-        "title","topic","contentGroup","creativeFamily","creativeNotes","tags","priority","updatedAt")
+        "title","topic","contentGroup","creativeFamily","creativeNotes","tags","priority","contentHash","updatedAt")
         VALUES ($1,'dropbox',$2,$3,$3,lower($3),$4::jsonb,$5,$6,$7,$8::"AssetKind",'raw','pending','needs_review',
-                $9,$10,$11,$12,$13,$14,$15,CURRENT_TIMESTAMP)
+                $9,$10,$11,$12,$13,$14,$15,$16,CURRENT_TIMESTAMP)
         ON CONFLICT ((COALESCE("sourceExternalId", "sourceFileId"))) WHERE "sourceType" = 'dropbox'
         DO NOTHING RETURNING "id","filename","ingestStatus","approvalStatus","enrichmentStatus"`,[
         brandId,verified.id,verified.path,sourceMetadata,filename,mimeType,String(verified.size),kind,
         fields.title ?? null,fields.topic ?? null,fields.contentGroup ?? null,fields.creativeFamily ?? null,
-        fields.creativeNotes ?? null,fields.tags ?? [],fields.priority ?? "normal"
+        fields.creativeNotes ?? null,fields.tags ?? [],fields.priority ?? "normal",verified.contentHash ?? null
       ]);
     } else {
       const approvalStatus=metadata.sendToApprovalQueue?"needs_review":"approved";
@@ -1962,6 +1963,14 @@ export const handler = async (event = {}) => {
   const routedBody = requestPath === "/assets/bulk-update" ? parseJsonBody(event) : {};
   const dropboxAction = event.action || routedBody.action;
   if(dropboxAction === "move-brand-folder") return moveBrandFolder(routedBody,connectDatabase,json);
+  if(dropboxAction === "relink-moved-dropbox-file") return relinkMovedDropboxFile(routedBody,{connectDatabase,json,
+    verify:async(brand,path)=>{
+      if(!process.env.DROPBOX_SYNC_FUNCTION_NAME)return json(503,{ok:false,error:"Dropbox sync Lambda unavailable"});
+      const response=await lambdaInvoker.send(new InvokeCommand({FunctionName:process.env.DROPBOX_SYNC_FUNCTION_NAME,InvocationType:"RequestResponse",
+        Payload:Buffer.from(JSON.stringify({action:"verify-brand-upload",brand,path}))}));
+      if(response.FunctionError)return json(502,{ok:false,error:"Dropbox verification Lambda failed"});
+      return JSON.parse(Buffer.from(response.Payload||[]).toString("utf8"));
+    }});
   if (dropboxAction === "complete-dropbox-upload") return completeDropboxUpload(event);
   if (dropboxAction === "register-existing-dropbox-asset") return completeDropboxUpload(event, true);
   if (["create-brand-folder", "prepare-brand-upload"].includes(dropboxAction)) return proxyDropboxWrite(event);
