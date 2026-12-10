@@ -14,7 +14,7 @@ const all={
 test("brand-only tools are exposed, without stock, deletion or publishing; Claude-only folder moves are explicit",()=>{
  const names=MCP_TOOLS.map(t=>t.name);
  assert.equal(names.length,new Set(names).size);
- assert.equal(names.length,25); // 18 asset/folder tools + 7 Elettro AR tools (drafts only; none publishes)
+ assert.equal(names.length,27); // 20 asset/folder tools + 7 Elettro AR tools (drafts only; none publishes)
  assert.ok(!names.some(name=>/stock|delete|publish/.test(name)));
 });
 
@@ -22,7 +22,7 @@ test("two AI clients with matching scopes see equivalent operations",()=>{
  const chatgpt=toolsForClient(all);
  const claude=toolsForClient({...all,clientId:"claude"});
  assert.deepEqual(chatgpt,claude);
- assert.equal(chatgpt.length,11);
+ assert.equal(chatgpt.length,13);
 });
 
 test("each tool exposes only the caller's allowed brand slugs",()=>{
@@ -36,7 +36,7 @@ test("each tool exposes only the caller's allowed brand slugs",()=>{
 test("read-only clients cannot discover mutation tools",()=>{
  const reader={...all,brandSlugs:["stashbox"],permissions:["assets:read","folders:read"]};
  const listed=toolsForClient(reader).map(item=>item.name);
- assert.deepEqual(listed,["elettro_search_assets","elettro_get_asset","elettro_verify_brand_asset","elettro_verify_global_dropbox_id","elettro_check_brand_file","elettro_list_brand_folders"]);
+ assert.deepEqual(listed,["elettro_search_assets","elettro_get_asset","elettro_verify_brand_asset","elettro_verify_global_dropbox_id","elettro_check_brand_file","elettro_scan_brand_folder","elettro_list_brand_folders"]);
  assert.equal(findAuthorizedTool("elettro_update_asset_metadata",reader),undefined);
  assert.equal(findAuthorizedTool("elettro_create_brand_folder",reader),undefined);
 });
@@ -45,7 +45,7 @@ test("read-only MCP credentials advertise precisely scoped, non-mutating tools",
  const reader={...all,clientId:"claude_code",brandSlugs:["stashbox","elettro"],
   permissions:["assets:read","folders:read"]};
  const tools=toolsForClient(reader);
- assert.equal(tools.length,6);
+ assert.equal(tools.length,7);
  assert.ok(tools.every(tool=>tool.annotations.readOnlyHint===true));
  assert.ok(tools.every(tool=>tool.annotations.destructiveHint===false));
  assert.ok(tools.every(tool=>tool.annotations.idempotentHint===true));
@@ -56,7 +56,7 @@ test("read-only MCP credentials advertise precisely scoped, non-mutating tools",
 
 test("MCP tools declare mutating operations as not read-only",()=>{
  const writable=toolsForClient(all).filter(t=>!t.annotations.readOnlyHint);
- assert.equal(writable.length,5);
+ assert.equal(writable.length,6);
  const registration=writable.find(t=>t.name==="elettro_register_existing_brand_asset");
  assert.deepEqual(registration.annotations,{readOnlyHint:false,destructiveHint:false,idempotentHint:true});
  assert.deepEqual(registration.inputSchema.required,["brandSlug","path","metadata","confirmed"]);
@@ -180,8 +180,8 @@ test("ChatGPT file-parameter schemas and read/write scope separation",()=>{
  const writer={...reader,permissions:["assets:read","folders:read","assets:write","folders:write","assets:upload","assets:register"]};
  const readTools=toolsForClient(reader);
  const writeTools=toolsForClient(writer);
- assert.equal(readTools.length,7);
- assert.equal(writeTools.length,13);
+ assert.equal(readTools.length,8);
+ assert.equal(writeTools.length,15);
  const preview=readTools.find(t=>t.name==="elettro_prepare_file_intake");
  const upload=writeTools.find(t=>t.name==="elettro_save_chat_file_to_dropbox");
  assert.ok(preview);
@@ -202,7 +202,7 @@ test("ChatGPT file-parameter schemas and read/write scope separation",()=>{
  assert.ok(findAuthorizedTool("elettro_register_existing_brand_asset",writer));
  assert.equal(findAuthorizedTool("elettro_register_existing_brand_asset",reader),undefined);
  const claude={...writer,clientId:"claude_code",permissions:["assets:read","folders:read"]};
- assert.equal(toolsForClient(claude).length,6);
+ assert.equal(toolsForClient(claude).length,7);
  assert.equal(findAuthorizedTool("elettro_prepare_file_intake",claude),undefined);
 });
 test("ChatGPT intake guards block unapproved uploads and unsafe destinations",()=>{

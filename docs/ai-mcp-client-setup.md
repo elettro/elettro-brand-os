@@ -64,6 +64,8 @@ Store the token itself only in the appropriate assistant's protected connector s
 - `elettro_update_asset_metadata`: update existing asset tags, descriptions and metadata; requires explicit approval.
 - `elettro_batch_update_metadata`: enrich up to 25 different existing brand assets with individual tags, titles and creative notes in one request; reports partial failures per asset. Requires confirmation.
 - `elettro_register_brand_asset`: register an **already uploaded** Dropbox file as Raw; never publishes it.
+- `elettro_scan_brand_folder` (2026-12-10): list the **files** in one brand folder (optionally its sub-folders) with each file's Dropbox ID, size, content hash and registry status, and which files in the listing hold identical content. Read-only; needs `assets:read`. Up to 100 files per call (`offset` for more).
+- `elettro_register_brand_files` (2026-12-10): register up to 25 files that are already in the brand's Dropbox folder in one approved request, each with its own metadata. Needs `assets:register`. Each file goes through the same single-file registration (server-resolved Dropbox ID, database uniqueness index), new assets are `needs_review` ("Needs Final Review"), an already registered file keeps its ID and metadata and only gains the requested tags and empty fields, and every result is read back by Dropbox ID. It stops starting new files after 20 s and reports the rest as `not_attempted`; sending them again is safe. Never approves, schedules or publishes.
 - `elettro_list_brand_folders`: browse a brand's directory tree.
 - `elettro_create_brand_folder`: create directories within a brand after explicit approval.
 
