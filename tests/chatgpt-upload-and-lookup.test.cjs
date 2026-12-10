@@ -14,13 +14,25 @@ function load(file,mocks={},globals={}){
  const result=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS},reportDiagnostics:true});
  assert.equal((result.diagnostics||[]).filter(d=>d.category===ts.DiagnosticCategory.Error).length,0,file);
  const module={exports:{}};
- vm.runInNewContext(result.outputText,{module,exports:module.exports,require:n=>n in mocks?mocks[n]:n==='@/lib/dev-api-key'?KEYMOCK:require(n),
+ vm.runInNewContext(result.outputText,{module,exports:module.exports,require:n=>n in mocks?mocks[n]:n==='@/lib/dev-api-key'?KEYMOCK:n==='@/lib/ai-mcp-file-move'?load('apps/web/lib/ai-mcp-file-move.ts'):require(n),
   Buffer,URL,URLSearchParams,Date,AbortSignal,Uint8Array,console,process:{env:{}},...globals},{filename:file});
  return module.exports;
 }
 const brands=[{id:'stashbox',dropboxRoot:'/1---elettro-brand-os/brands/stashbox'},{id:'elettro',dropboxRoot:'/1---elettro-brand-os/brands/elettro'}];
 const secretsMock={SecretsManagerClient:class{async send(){return {SecretString:JSON.stringify({refresh_token:'r',app_key:'k',app_secret:'s'})};}},GetSecretValueCommand:class{}};
 const json=(value,status=200)=>({ok:status<300,status,json:async()=>value,headers:new Map()});
+// Answers the Dropbox token + get_metadata calls and the registry's same-content lookup that the
+// gateway makes before registering; every other request goes to the test's own handler.
+const SAME_HASH='a'.repeat(64);
+function withDropbox(handler,{matches=[],lookup=true}={}){
+ return async(url,options)=>{
+  const u=String(url);
+  if(u.includes('oauth2/token'))return json({access_token:'t'});
+  if(u.includes('/2/files/get_metadata'))return json({'.tag':'file',id:'id:file0000001',path_display:JSON.parse(options.body).path,content_hash:SAME_HASH});
+  if(u.includes('/assets?contentHash='))return json(lookup?{ok:true,lookupComplete:true,lookupVersion:1,contentHash:SAME_HASH,matchCount:matches.length,matches}:{ok:true,assets:[]});
+  return handler(url,options);
+ };
+}
 const {mcpErrorText}=load('apps/web/lib/ai-mcp-errors.ts');
 const results=load('apps/web/lib/ai-mcp-upload-result.ts');
 const identityModule=load('apps/web/lib/ai-mcp-dropbox-identity.ts');
@@ -199,13 +211,13 @@ test('existing-file registration sends validated metadata to the atomic backend 
  const g=load('apps/web/lib/ai-gateway.ts',{
   '@aws-sdk/client-secrets-manager':secretsMock,
   '@/lib/brand-config':{gatewayBrandConfigs:[{id:'therasbox',dropboxRoot:'/1---elettro-brand-os/brands/therasbox'}]}
- },{fetch:async(url,options)=>{
+ },{fetch:withDropbox(async(url,options)=>{
   calls.push([url,JSON.parse(options.body)]);
   const created=calls.length===1?1:0;
   return json({ok:true,created,dropboxFileId:'id:testposter01',asset:{
    id:ELETTRO_ASSET.id,ingestStatus:'raw',enrichmentStatus:'pending',approvalStatus:'needs_review'
   }});
- }});
+ })});
  const args={action:'register_existing_asset',brandSlug:'therasbox',
   path:'/1---elettro-brand-os/brands/therasbox/images/9x16/group1/trainwreck-poster.png',
   metadata:{title:'Trainwreck Poster',tags:['9x16']}};
@@ -235,12 +247,12 @@ test('MCP HTTP lists registration for scoped writers and dispatches an approved 
  const g=load('apps/web/lib/ai-gateway.ts',{
   '@aws-sdk/client-secrets-manager':secretsMock,
   '@/lib/brand-config':{gatewayBrandConfigs:[{id:'therasbox',dropboxRoot:'/1---elettro-brand-os/brands/therasbox'}]}
- },{fetch:async(_url,options)=>{
+ },{fetch:withDropbox(async(_url,options)=>{
   calls.push(JSON.parse(options.body));
   return json({ok:true,created:1,dropboxFileId:'id:videofile01',asset:{
    id:ELETTRO_ASSET.id,ingestStatus:'raw',enrichmentStatus:'pending',approvalStatus:'needs_review'
   }});
- }});
+ })});
  const unusedModules=['ai-mcp-claude-upload','ai-gateway-batch','ai-mcp-intake','ai-mcp-upload','ar-gateway'];
  const route=load('apps/web/app/api/mcp/route.ts',{
   ...Object.fromEntries(unusedModules.map(name=>['@/lib/'+name,{}])),
@@ -291,4 +303,91 @@ test('MCP HTTP lists registration for scoped writers and dispatches an approved 
  assert.equal(calls[before].brandSlug,'therasbox');
  assert.equal(batchReply.result.structuredContent.outcomes[0].outcome,'registered');
  assert.equal(batchReply.result.structuredContent.outcomes[0].reviewLabel,'Needs Final Review');
+});
+
+test('registration refuses a file whose identical bytes are already registered, unless the copy is confirmed',async()=>{
+ const twin={id:'11111111-2222-4333-8444-555555555555',filename:'old-name.mp4',brandSlug:'therasbox',
+  sourceFileId:'id:otherfile001',sourcePath:'/1---elettro-brand-os/brands/therasbox/videos/old-name.mp4',retiredAt:null,approvalStatus:'approved'};
+ const self={...twin,id:'99999999-2222-4333-8444-555555555555',sourceFileId:'id:file0000001'};
+ const calls=[];
+ const make=opts=>load('apps/web/lib/ai-gateway.ts',{
+  '@aws-sdk/client-secrets-manager':secretsMock,
+  '@/lib/brand-config':{gatewayBrandConfigs:[{id:'therasbox',dropboxRoot:'/1---elettro-brand-os/brands/therasbox'}]}
+ },{fetch:withDropbox(async(url,options)=>{
+  if(String(url).includes('dropboxFileId='))return json({ok:true,lookupComplete:true,lookupVersion:2,dropboxFileId:'id:file0000001',
+   queryBrandSlug:'therasbox',matchCount:0,matches:[],uniquenessIndexValid:true,identityCheckValidated:true});
+  calls.push(JSON.parse(options.body));
+  return json({ok:true,created:1,dropboxFileId:'id:file0000001',asset:{id:ELETTRO_ASSET.id,approvalStatus:'needs_review'}});},opts)});
+ const args={action:'register_existing_asset',brandSlug:'therasbox',confirmed:true,
+  path:'/1---elettro-brand-os/brands/therasbox/videos/new-name.mp4',metadata:{title:'New name'}};
+ await assert.rejects(make({matches:[twin]}).executeAiGateway(args),e=>e.status===409&&/identical bytes/.test(e.message)&&e.message.includes(twin.id));
+ assert.equal(calls.length,0);
+ // The file's own row never counts as a duplicate of itself.
+ assert.equal((await make({matches:[self]}).executeAiGateway(args)).contentCheck,'no_same_content');
+ // An intended copy goes through when the caller says so.
+ assert.equal((await make({matches:[twin]}).executeAiGateway({...args,allowSameContent:true})).contentCheck,'skipped_by_request');
+ // A backend without the lookup does not block registration; it says the check was unavailable.
+ assert.equal((await make({lookup:false}).executeAiGateway(args)).contentCheck,'unavailable');
+ assert.equal(calls.length,3);
+ // The read-only check reports the twin and marks the file unsafe to register.
+ const g=make({matches:[twin]});
+ const check=await g.executeAiGateway({action:'inspect_brand_registration',brandSlug:'therasbox',path:args.path});
+ assert.equal(check.contentCheck,'same_content_registered');
+ assert.equal(check.safeToRegister,false);
+ assert.equal(check.sameContentRegistered[0].id,twin.id);
+});
+
+test('move_file renames instead of overwriting, keeps the file ID and relinks the registered asset',async()=>{
+ const R='/1---elettro-brand-os/brands/stashbox/band/video/9x16/music-video';
+ const src=R+'/stashbox_mr-top-mi-up_full-song_9x16_v01.mp4';
+ const dest=R+'/mr-top-mi-up';
+ const calls=[];
+ const make=({destEntries,registered=true,moveStatus=200,relinkOk=true})=>load('apps/web/lib/ai-gateway.ts',{
+  '@aws-sdk/client-secrets-manager':secretsMock,
+  '@/lib/brand-config':{gatewayBrandConfigs:[{id:'stashbox',dropboxRoot:'/1---elettro-brand-os/brands/stashbox'}]}
+ },{fetch:async(url,options)=>{
+  const u=String(url);
+  if(u.includes('oauth2/token'))return json({access_token:'t'});
+  const body=options.body&&!u.includes('oauth2')?JSON.parse(options.body):null;
+  calls.push([u,body]);
+  if(u.endsWith('/get_metadata'))return body.path===src
+   ?json({'.tag':'file',id:'id:newversion01',name:src.split('/').pop(),path_display:src,content_hash:'1'.repeat(64)})
+   :json({'.tag':'folder',id:'id:folder00001',path_display:dest});
+  if(u.endsWith('/list_folder'))return json({entries:destEntries,has_more:false,cursor:''});
+  if(u.endsWith('/move_v2'))return moveStatus===200?json({metadata:{id:'id:newversion01',path_display:body.to_path}}):json({},moveStatus);
+  if(u.includes('dropboxFileId='))return json({ok:true,lookupComplete:true,lookupVersion:2,dropboxFileId:'id:newversion01',queryBrandSlug:'stashbox',
+   matchCount:registered?1:0,matches:registered?[{id:ELETTRO_ASSET.id,brandSlug:'stashbox',filename:'x.mp4',sourceType:'dropbox',sourceExternalId:'id:newversion01',retiredAt:null}]:[],
+   uniquenessIndexValid:true,identityCheckValidated:true});
+  if(u.endsWith('/assets/bulk-update'))return relinkOk?json({ok:true,updated:true,assetId:ELETTRO_ASSET.id}):json({ok:false},500);
+  throw new Error('unexpected '+u);
+ }});
+ const args={action:'move_file',brandSlug:'stashbox',path:src,parentPath:dest};
+ const older={'.tag':'file',id:'id:oldversion01',name:'stashbox_mr-top-mi-up_full-song_9x16_v01.mp4',content_hash:'2'.repeat(64)};
+ const g=make({destEntries:[older]});
+ await assert.rejects(g.executeAiGateway(args),/Explicit confirmation/);
+ await assert.rejects(g.executeAiGateway({...args,confirmed:true,parentPath:'/1---elettro-brand-os/brands/elettro/x'}),e=>e.status===403||e.status===400);
+ await assert.rejects(g.executeAiGateway({...args,confirmed:true,newName:'renamed.mov'}),/keep the file extension/);
+ calls.length=0;
+ const result=await g.executeAiGateway({...args,confirmed:true});
+ assert.equal(result.path,dest+'/stashbox_mr-top-mi-up_full-song_9x16_v02.mp4');
+ assert.equal(result.nameChangedToAvoidOverwrite,true);
+ assert.equal(result.dropboxFileId,'id:newversion01');
+ assert.equal(result.asset.assetId,ELETTRO_ASSET.id);
+ assert.equal(result.asset.pathUpdated,true);
+ const move=calls.find(([u])=>u.endsWith('/move_v2'))[1];
+ assert.deepEqual(move,{from_path:'id:newversion01',to_path:dest+'/stashbox_mr-top-mi-up_full-song_9x16_v02.mp4',autorename:false,allow_shared_folder:false,allow_ownership_transfer:false});
+ const relink=calls.find(([u])=>u.endsWith('/assets/bulk-update'))[1];
+ assert.deepEqual(relink,{action:'relink-moved-dropbox-file',brandSlug:'stashbox',path:result.path,confirmed:true});
+ // An identical file already in the folder: nothing moves.
+ calls.length=0;
+ await assert.rejects(make({destEntries:[{...older,content_hash:'1'.repeat(64)}]}).executeAiGateway({...args,confirmed:true}),e=>e.status===409&&/identical/.test(e.message));
+ assert.ok(!calls.some(([u])=>u.endsWith('/move_v2')));
+ // An unregistered file just moves; a relink that fails still reports the move, and says the sync will fix the path.
+ assert.equal((await make({destEntries:[],registered:false}).executeAiGateway({...args,confirmed:true})).asset,null);
+ const late=await make({destEntries:[],relinkOk:false}).executeAiGateway({...args,confirmed:true});
+ assert.equal(late.moved,true);
+ assert.equal(late.asset.pathUpdated,false);
+ assert.match(late.asset.note,/Do not move it again/);
+ // Dropbox refusing the move is a clean 409, nothing changed.
+ await assert.rejects(make({destEntries:[],moveStatus:409}).executeAiGateway({...args,confirmed:true}),e=>e.status===409);
 });

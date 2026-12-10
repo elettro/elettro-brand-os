@@ -1,6 +1,7 @@
 import { connectKeyHeaders } from "@/lib/dev-api-key";
 import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
 import { gatewayBrandConfigs, SHARED_LIBRARY_ID } from "@/lib/brand-config";
+import { cleanFileName, extensionOf, nextFreeName, sameContentMatches, sameContentMessage, type SameContentMatch } from "@/lib/ai-mcp-file-move";
 
 /**
  * Elettro AI Gateway V1: shared, provider-neutral actions.
@@ -231,9 +232,20 @@ export function sameContentGroups(files: Array<{ path: string; contentHash?: str
   return out;
 }
 
+// Registered assets with exactly these bytes (any brand), other than this Dropbox file.
+// null = the registry could not answer (e.g. a backend without the content-hash lookup): unknown, not "none".
+async function registeredSameContent(contentHash: string | undefined | null, dropboxFileId: string): Promise<SameContentMatch[] | null> {
+  if (!contentHash || !/^[a-f0-9]{64}$/.test(contentHash)) return null;
+  try {
+    return sameContentMatches(await api("/assets?contentHash=" + encodeURIComponent(contentHash)), contentHash, dropboxFileId);
+  } catch { return null; }
+}
+const contentCheckLabel = (matches: SameContentMatch[] | null) =>
+  matches === null ? "unavailable" : matches.length ? "same_content_registered" : "no_same_content";
+
 export const AI_GATEWAY_ACTIONS = [
   "capabilities", "search_assets", "get_asset", "update_asset_metadata",
-  "register_existing_asset", "inspect_brand_registration", "inspect_registered_asset", "inspect_global_dropbox_id", "scan_folder", "list_folders", "create_folder", "rename_folder", "move_folder"
+  "register_existing_asset", "inspect_brand_registration", "inspect_registered_asset", "inspect_global_dropbox_id", "scan_folder", "move_file", "list_folders", "create_folder", "rename_folder", "move_folder"
 ] as const;
 
 export async function executeAiGateway(input: unknown): Promise<Dict> {
@@ -244,7 +256,7 @@ export async function executeAiGateway(input: unknown): Promise<Dict> {
     ok: true, version: "v1",
     actions: [...AI_GATEWAY_ACTIONS],
     limitations: ["Session-authenticated only; external MCP/OAuth adapter not connected",
-      "Shared stock operations and individual file moves are not enabled",
+      "Shared stock operations are not enabled",
       "New AI registration is temporarily disabled pending database-enforced ID uniqueness",
       "No AI action can directly publish an asset"]
   };
@@ -392,6 +404,16 @@ export async function executeAiGateway(input: unknown): Promise<Dict> {
       if (command.confirmed !== true)
         throw new GatewayError(400,"Explicit confirmation required to register an asset");
       const metadata=command.metadata===undefined?{}:metadataPatch(command.metadata);
+      // Same bytes already registered (another name, folder or brand)? Stop unless the user said the copy is intended.
+      let contentCheck="skipped_by_request";
+      if(command.allowSameContent!==true){
+        const token=await dropboxToken();
+        const file=await dropboxCall<{".tag"?:string;id?:string;content_hash?:string}>(token,"get_metadata",{path});
+        if(file[".tag"]!=="file"||!file.id)throw new GatewayError(400,"Selected Dropbox path is not a file");
+        const same=await registeredSameContent(file.content_hash,file.id);
+        if(same&&same.length)throw new GatewayError(409,sameContentMessage(same));
+        contentCheck=contentCheckLabel(same);
+      }
       const response=await fetch(API_BASE+"/assets/bulk-update",{
         method:"POST",headers:await connectKeyHeaders({"content-type":"application/json"}),
         body:JSON.stringify({action:"register-existing-dropbox-asset",brandSlug:config.id,path,metadata,confirmed:true}),
@@ -408,18 +430,21 @@ export async function executeAiGateway(input: unknown): Promise<Dict> {
       return {ok:true,alreadyRegistered:!created,assetId:id,dropboxFileId:result.dropboxFileId,
         brandSlug:config.id,path:result.path,ingestStatus:asset.ingestStatus,
         enrichmentStatus:asset.enrichmentStatus,approvalStatus:asset.approvalStatus,
-        metadataUpdated:created && Object.keys(metadata).length>0};
+        metadataUpdated:created && Object.keys(metadata).length>0,contentCheck};
     }
     const token=await dropboxToken();
-    const file=await dropboxCall<{".tag"?:string;id?:string;path_display?:string}>(token,"get_metadata",{path});
+    const file=await dropboxCall<{".tag"?:string;id?:string;path_display?:string;content_hash?:string}>(token,"get_metadata",{path});
     if(file[".tag"]!=="file"||!file.id)
       throw new GatewayError(400,"Selected Dropbox path is not a file");
     const resolved=file.path_display||path;
     const registry=await registrationCandidates(config.id,file.id);
     const existing=registry.existing;
-    const safeToRegister=!existing && registry.uniquenessEnforced;
+    const same=existing?[]:await registeredSameContent(file.content_hash,file.id);
+    const safeToRegister=!existing && registry.uniquenessEnforced && !(same&&same.length);
     return {ok:true,brandSlug:config.id,path:resolved,dropboxFileId:file.id,
       registrationStatus:existing?"registered":"not_found",
+      contentCheck:existing?"not_needed":contentCheckLabel(same),
+      sameContentRegistered:same||[],
       asset:existing?{
         id:existing.id,filename:existing.filename,
         ingestStatus:existing.ingestStatus,approvalStatus:existing.approvalStatus
@@ -428,6 +453,7 @@ export async function executeAiGateway(input: unknown): Promise<Dict> {
       safeToRegister,
       inventoryComplete:registry.inventoryComplete,
       note:existing?"Immutable Dropbox ID matched an existing brand asset. No registration performed.":
+        same&&same.length?sameContentMessage(same):
         safeToRegister?"No registration matched this Dropbox ID. The database uniqueness guard is active.":
           "No registration matched this Dropbox ID. Creation requires the database identity migration."};
   }
@@ -490,10 +516,13 @@ export async function executeAiGateway(input: unknown): Promise<Dict> {
         try {
           const registry = await registrationCandidates(config.id, String(file.id));
           const existing = registry.existing;
-          return { ...base, registrationStatus: existing ? "registered" : "not_found",
+          const same = existing ? [] : await registeredSameContent(file.content_hash, String(file.id));
+          return { ...base, registrationStatus: existing ? "registered" : same && same.length ? "same_content_registered" : "not_found",
             assetId: existing?.id ?? null, ingestStatus: existing?.ingestStatus ?? null,
             approvalStatus: existing?.approvalStatus ?? null,
-            safeToRegister: !existing && registry.uniquenessEnforced };
+            contentCheck: existing ? "not_needed" : contentCheckLabel(same),
+            sameContentRegistered: same || [],
+            safeToRegister: !existing && registry.uniquenessEnforced && !(same && same.length) };
         } catch (error) {
           if (error instanceof GatewayError && error.status === 409)
             return { ...base, registrationStatus: "conflict", assetId: null, safeToRegister: false, note: error.message };
@@ -505,8 +534,88 @@ export async function executeAiGateway(input: unknown): Promise<Dict> {
     return { ok: true, brandSlug: config.id, path, recursive, totalFiles: found.length, offset, returned: files.length,
       inventoryComplete: offset + files.length >= found.length,
       registered: count("registered"), notRegistered: count("not_found"), conflicts: count("conflict"),
+      sameContentRegistered: count("same_content_registered"),
       unsupportedFilesSkipped: unsupported, files,
-      note: "Read-only. sameContentAs lists other files in this listing with identical content. Nothing was registered or changed." };
+      note: "Read-only. sameContentAs lists other files in this listing with identical content; sameContentRegistered lists registered assets anywhere with identical content (a true duplicate, do not register). Nothing was registered or changed." };
+  }
+
+  if (action === "move_file") {
+    // Move (and optionally rename) ONE file inside one brand. Never overwrites: a taken name gets the
+    // next free _vNN. The Dropbox file ID stays the same, and a registered asset is pointed at the new path.
+    const config = brandConfig(command.brandSlug);
+    if (config.id === SHARED_LIBRARY_ID) throw new GatewayError(403, "File moves are only for brand folders");
+    if (command.confirmed !== true) throw new GatewayError(400, "Explicit confirmation required to move a file");
+    const source = folderPath(command.path, config.dropboxRoot, false);
+    const parent = folderPath(command.parentPath, config.dropboxRoot);
+    const token = await dropboxToken();
+    type Meta = { ".tag"?: string; id?: string; name?: string; path_display?: string; content_hash?: string };
+    const file = await dropboxCall<Meta>(token, "get_metadata", { path: source });
+    if (file[".tag"] !== "file" || !file.id || !file.name || !file.path_display)
+      throw new GatewayError(400, "Source must be an existing file");
+    if (!file.path_display.toLowerCase().startsWith(config.dropboxRoot.toLowerCase() + "/"))
+      throw new GatewayError(403, "Source is outside the selected brand");
+    const folder = await dropboxCall<Meta>(token, "get_metadata", { path: parent });
+    if (folder[".tag"] !== "folder" || !folder.path_display)
+      throw new GatewayError(400, "Destination must be an existing folder in the brand (create it first)");
+    const requested = command.newName === undefined ? cleanFileName(file.name) : str(command.newName, "file name", 180);
+    if (/[\/\\\x00-\x1f]/.test(requested) || requested === "." || requested === "..")
+      throw new GatewayError(400, "Unsafe file name");
+    if (extensionOf(requested) !== extensionOf(file.name))
+      throw new GatewayError(400, "The new name must keep the file extension " + extensionOf(file.name));
+    const sourceFolder = file.path_display.slice(0, file.path_display.lastIndexOf("/"));
+    const taken: Meta[] = [];
+    let cursor: string | undefined, pages = 0;
+    do {
+      if (++pages > 20) throw new GatewayError(502, "Destination folder listing exceeded safety limit");
+      const page = await dropboxCall<{ entries: Meta[]; has_more: boolean; cursor: string }>(
+        token, cursor ? "list_folder/continue" : "list_folder",
+        cursor ? { cursor } : { path: folder.path_display, recursive: false, include_deleted: false, limit: 500 });
+      taken.push(...page.entries.filter(e => e.id !== file.id));
+      cursor = page.has_more ? page.cursor : undefined;
+    } while (cursor);
+    const identical = taken.find(e => e[".tag"] === "file" && e.content_hash && e.content_hash === file.content_hash);
+    if (identical) throw new GatewayError(409, "An identical file (same bytes) is already in that folder: " +
+      (identical.path_display || identical.name) + ". Nothing was moved.");
+    const choice = nextFreeName(requested, taken.map(e => String(e.name || "")));
+    const target = folder.path_display + "/" + choice.name;
+    if (target === file.path_display)
+      return { ok: true, moved: false, brandSlug: config.id, dropboxFileId: file.id, path: target, note: "The file is already there under this name." };
+    const registry = await registrationCandidates(config.id, file.id);
+    let moved: { metadata?: Meta };
+    try {
+      moved = await dropboxCall<{ metadata?: Meta }>(token, "move_v2", {
+        from_path: file.id, to_path: target, autorename: false, allow_shared_folder: false, allow_ownership_transfer: false });
+    } catch (error) {
+      if (error instanceof GatewayError && error.status === 409)
+        throw new GatewayError(409, "Dropbox refused the move (the name may have just been taken). Nothing was moved.");
+      throw new GatewayError(502, "Dropbox move result unknown. Check " + source + " and " + target + " before retrying.");
+    }
+    if (moved.metadata?.id !== file.id || !moved.metadata.path_display)
+      throw new GatewayError(502, "Dropbox did not confirm the moved file. Check " + target + " before retrying.");
+    const newPath = moved.metadata.path_display;
+    let asset: Dict | null = null;
+    if (registry.existing) {
+      try {
+        const response = await fetch(API_BASE + "/assets/bulk-update", {
+          method: "POST", headers: await connectKeyHeaders({ "content-type": "application/json" }),
+          body: JSON.stringify({ action: "relink-moved-dropbox-file", brandSlug: config.id, path: newPath, confirmed: true }),
+          cache: "no-store", signal: AbortSignal.timeout(30000) });
+        const result = await response.json().catch(() => null) as Dict | null;
+        asset = response.ok && result?.ok === true && result.assetId === registry.existing.id
+          ? { assetId: registry.existing.id, pathUpdated: true }
+          : { assetId: registry.existing.id, pathUpdated: false,
+              note: "The file moved, but the asset still shows the old path until the next Dropbox sync. Do not move it again." };
+      } catch {
+        asset = { assetId: registry.existing.id, pathUpdated: false,
+          note: "The file moved, but the asset path update did not answer. The next Dropbox sync fixes the path. Do not move it again." };
+      }
+    }
+    return { ok: true, moved: true, brandSlug: config.id, dropboxFileId: file.id,
+      previousPath: file.path_display, path: newPath, renamed: choice.renamed || choice.name !== file.name,
+      nameChangedToAvoidOverwrite: choice.renamed,
+      registered: !!registry.existing, asset,
+      note: (sourceFolder.toLowerCase() === folder.path_display.toLowerCase() ? "Renamed" : "Moved") +
+        " in Dropbox; the Dropbox file ID is unchanged. Approval, tags and metadata are unchanged. Nothing was published." };
   }
 
   if (action === "list_folders" || action === "create_folder") {

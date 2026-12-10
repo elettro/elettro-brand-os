@@ -157,7 +157,7 @@ test("the route sends both tools through the brand check, and the scan never lea
  const gateway=readFileSync(new URL("../apps/web/lib/ai-gateway.ts",import.meta.url),"utf8");
  assert.ok(route.indexOf("requireMcpScope(identity,tool.permission,args.brandSlug)")<route.indexOf('tool.action==="batch_register_existing_assets"'));
  assert.match(route,/"list_folders","scan_folder"/); // listed as read-only, so it is not written to the mutation audit log
- const scan=gateway.split('if (action === "scan_folder") {')[1].split('if (action === "list_folders"')[0];
+ const scan=gateway.split('if (action === "scan_folder") {')[1].split('if (action === "move_file"')[0];
  assert.match(scan,/folderPath\(command\.path \|\| config\.dropboxRoot, config\.dropboxRoot\)/);
  assert.match(scan,/startsWith\(config\.dropboxRoot\.toLowerCase\(\) \+ "\/"\)/);
  assert.match(scan,/registrationCandidates\(config\.id, String\(file\.id\)\)/);

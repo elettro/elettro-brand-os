@@ -14,7 +14,7 @@ const all={
 test("brand-only tools are exposed, without stock, deletion or publishing; Claude-only folder moves are explicit",()=>{
  const names=MCP_TOOLS.map(t=>t.name);
  assert.equal(names.length,new Set(names).size);
- assert.equal(names.length,27); // 20 asset/folder tools + 7 Elettro AR tools (drafts only; none publishes)
+ assert.equal(names.length,28); // 21 asset/folder tools + 7 Elettro AR tools (drafts only; none publishes)
  assert.ok(!names.some(name=>/stock|delete|publish/.test(name)));
 });
 
@@ -22,7 +22,7 @@ test("two AI clients with matching scopes see equivalent operations",()=>{
  const chatgpt=toolsForClient(all);
  const claude=toolsForClient({...all,clientId:"claude"});
  assert.deepEqual(chatgpt,claude);
- assert.equal(chatgpt.length,13);
+ assert.equal(chatgpt.length,14);
 });
 
 test("each tool exposes only the caller's allowed brand slugs",()=>{
@@ -56,7 +56,7 @@ test("read-only MCP credentials advertise precisely scoped, non-mutating tools",
 
 test("MCP tools declare mutating operations as not read-only",()=>{
  const writable=toolsForClient(all).filter(t=>!t.annotations.readOnlyHint);
- assert.equal(writable.length,6);
+ assert.equal(writable.length,7);
  const registration=writable.find(t=>t.name==="elettro_register_existing_brand_asset");
  assert.deepEqual(registration.annotations,{readOnlyHint:false,destructiveHint:false,idempotentHint:true});
  assert.deepEqual(registration.inputSchema.required,["brandSlug","path","metadata","confirmed"]);
@@ -181,7 +181,10 @@ test("ChatGPT file-parameter schemas and read/write scope separation",()=>{
  const readTools=toolsForClient(reader);
  const writeTools=toolsForClient(writer);
  assert.equal(readTools.length,8);
- assert.equal(writeTools.length,15);
+ assert.equal(writeTools.length,16);
+ // The file move is for ChatGPT too (unlike the Claude-only folder moves), and needs folders:write.
+ assert.ok(writeTools.some(t=>t.name==="elettro_move_brand_file"));
+ assert.ok(!readTools.some(t=>t.name==="elettro_move_brand_file"));
  const preview=readTools.find(t=>t.name==="elettro_prepare_file_intake");
  const upload=writeTools.find(t=>t.name==="elettro_save_chat_file_to_dropbox");
  assert.ok(preview);

@@ -520,6 +520,32 @@ export const handler = async (event = {}) => {
         });
       }
 
+      const contentHash = event?.queryStringParameters?.contentHash || null;
+      if (contentHash) {
+        // Same-bytes lookup over ALL Dropbox assets (any brand, retired included): the Dropbox
+        // content hash from a sync row ("contentHash") or a direct registration (sourceMetadata).
+        if (assetId || metadataOptions || typeof contentHash !== "string" || !/^[a-f0-9]{64}$/.test(contentHash)) {
+          return json(400, { ok: false, error: "Valid 64-character Dropbox content hash required" });
+        }
+        const lookup = await client.query(`
+          SELECT a."id", a."filename", a."sourceFileId", a."sourceExternalId",
+                 COALESCE(a."sourcePath", a."sourceUrl") AS "sourcePath", a."retiredAt",
+                 a."approvalStatus", b."slug" AS "brandSlug",
+                 COUNT(*) OVER()::int AS "matchCount"
+          FROM "Asset" a
+          JOIN "Brand" b ON b."id" = a."brandId"
+          WHERE a."sourceType" = 'dropbox'
+            AND (a."contentHash" = $1 OR a."sourceMetadata"->>'contentHash' = $1)
+          ORDER BY a."retiredAt" NULLS FIRST, a."createdAt" DESC, a."id"
+          LIMIT 10
+        `, [contentHash]);
+        return json(200, {
+          ok: true, lookupComplete: true, lookupVersion: 1, contentHash,
+          matchCount: lookup.rows[0]?.matchCount || 0,
+          matches: lookup.rows.map(({ matchCount: _count, ...asset }) => asset)
+        });
+      }
+
       const dropboxFileId = event?.queryStringParameters?.dropboxFileId || null;
       if (dropboxFileId) {
         // Authoritative registry lookup over ALL assets and BOTH Dropbox ID columns.

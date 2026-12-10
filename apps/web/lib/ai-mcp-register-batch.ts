@@ -66,9 +66,10 @@ export function mergeIntoExisting(existing:Dict,requested:Dict):Dict{
  return patch;
 }
 
-async function registerOne(brandSlug:string,item:{path:string;metadata:Dict},deps:RegisterBatchDeps):Promise<RegisterOutcome>{
+async function registerOne(brandSlug:string,item:{path:string;metadata:Dict;allowSameContent?:boolean},deps:RegisterBatchDeps):Promise<RegisterOutcome>{
  try{
-  const result=await deps.run({action:"register_existing_asset",brandSlug,path:item.path,metadata:item.metadata,confirmed:true});
+  const result=await deps.run({action:"register_existing_asset",brandSlug,path:item.path,metadata:item.metadata,confirmed:true,
+   ...(item.allowSameContent===true?{allowSameContent:true}:{})});
   const assetId=String(result.assetId||"");
   const outcome:RegisterOutcome={
    path:typeof result.path==="string"?result.path:item.path,
@@ -111,7 +112,7 @@ export async function batchRegisterExistingAssets(input:unknown,deps:RegisterBat
  if(typeof input.brandSlug!=="string"||!input.brandSlug)throw deps.fail(400,"Brand required");
  if(!Array.isArray(input.items)||input.items.length<1||input.items.length>REGISTER_BATCH_MAX)
   throw deps.fail(400,"Provide 1–"+REGISTER_BATCH_MAX+" files per registration batch");
- const items:Array<{path:string;metadata:Dict}>=[];
+ const items:Array<{path:string;metadata:Dict;allowSameContent?:boolean}>=[];
  const seen=new Set<string>();
  for(const value of input.items){
   if(!isRecord(value)||typeof value.path!=="string"||!value.path.trim()||value.path.length>2048)
@@ -121,7 +122,7 @@ export async function batchRegisterExistingAssets(input:unknown,deps:RegisterBat
   seen.add(path.toLowerCase());
   if(value.metadata!==undefined&&!isRecord(value.metadata))
    throw deps.fail(400,"Invalid metadata for "+path);
-  items.push({path,metadata:isRecord(value.metadata)?value.metadata:{}});
+  items.push({path,metadata:isRecord(value.metadata)?value.metadata:{},...(value.allowSameContent===true?{allowSameContent:true}:{})});
  }
  const now=deps.now||Date.now;
  const startedAt=now();
