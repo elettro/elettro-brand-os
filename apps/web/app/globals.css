@@ -1347,3 +1347,6 @@ code {
 .an-note { margin: 0; color: var(--accent); }
 .an-list li > .an-change { align-items: flex-start; }
 .an-good { color: var(--success); font-weight: 600; }
+.an-done { opacity: .85; }
+.an-done .an-chip { font-size: 13px; }
+.an-primary { color: var(--success); border-color: rgba(46, 253, 124, .45); }

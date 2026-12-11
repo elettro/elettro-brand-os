@@ -47,8 +47,12 @@ instead of band logins; S3 for raw clips and rendering, Dropbox + Elettro OS Ass
   (always scoped to the brand passed by the host proxy); band ops `join, band-add-song, start-upload, complete-upload,
   abort-upload` (every one checks the session code: exists, `open`, not past `expiresAt`). The band never receives the code,
   brand ids or other sessions.
-- **Session code**: 10 characters from a 31-letter alphabet without 0/O/1/I/L (~49 bits), unique, expires after 18 h by
-  default (1-72), or when the host taps *End session*.
+- **Session code** (since 2026-12-11, Dean): 6 digits, unique, expires with the session (18 h by default). Phones type it
+  on `os.elettro.com/mc` (or in the Stashbox app's "Scan the band's QR code" box), or scan the host's QR, which opens
+  `/mc/<code>`. Six digits are guessable, so the dev-api counts wrong codes per caller (`MultiCamCodeMiss`: a hash of
+  the phone's IP, which the web proxies pass as `clientIp`, else the app user) and after 10 misses in 10 minutes refuses
+  every code from that caller until the window ends. Sessions made before 2026-12-11 keep their 10-character code
+  (31-letter alphabet without 0/O/1/I/L) until they end.
 - **Tables** (created by IAM-only `setup-multicam-tables-20261101`, dry run unless `mode:"apply"`): `MultiCamSession`
   (brand, code, location, date, status, expiresAt), `MultiCamSong` (title, slug, status `collecting|requested|rendering|done`, `makeStyle`, `makeOutputs`),
   `MultiCamClip` (contributor, angle, kind video/audio, filename, size, part plan, bucket, key, uploadId, status

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { APP_OPS, MULTICAM_APP_BRAND, PUBLIC_APP_OPS, multicamCall } from "@/lib/multicam";
+import { APP_OPS, MULTICAM_APP_BRAND, PUBLIC_APP_OPS, clientIpOf, multicamCall } from "@/lib/multicam";
 export const runtime = "nodejs";
 
 // Stashbox Radio app side of Elettro MultiCam (2026-12-03). Any signed-in Stashbox listener can film for a public
@@ -81,7 +81,7 @@ export async function POST(request: NextRequest) {
   if (cached && Date.now() - cached.at < LIVE_TTL_MS) return reply(origin, cached.data, cached.status);
 
   try {
-    const { status, data } = await multicamCall({ ...body, appUser, brand: MULTICAM_APP_BRAND });
+    const { status, data } = await multicamCall({ ...body, appUser, brand: MULTICAM_APP_BRAND, clientIp: clientIpOf(request.headers) });
     if (liveKey) {
       if (liveCache.size > 500) liveCache.clear();
       liveCache.set(liveKey, { at: Date.now(), status, data });

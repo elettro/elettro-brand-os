@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  newSessionCode, normalizeCode, slug, cleanLabel, isoDate, yymmdd, clipExtension, partPlan, sessionFolder, clipFilename,
+  newSessionCode, normalizeCode, codeGuesser, CODE_MISS_LIMIT, slug, cleanLabel, isoDate, yymmdd, clipExtension, partPlan, sessionFolder, clipFilename,
   clipKey, deliveryFolderName, sessionIsOpen, validParts, handleMultiCam, runMultiCamSetup, HOST_OPS, BAND_OPS,
   CODE_LENGTH, MIN_PART_BYTES, MAX_PARTS, LONG_TAKE_TITLE, LONG_TAKE_SLUG, makeRequest, cleanStyle, DEFAULT_OUTPUTS, MAX_STYLE_CHARS,
   APP_OPS, sessionWindows, liveCue, lateUploadDays, cleanAppUser, LIVE_CUE_MAX_MINUTES, MAX_APP_CLIP_BYTES, DEFAULT_LATE_UPLOAD_DAYS
@@ -11,15 +11,32 @@ const json = (status, body) => ({ status, body });
 
 // ---------- pure helpers ----------
 
-test("session codes are 10 unambiguous characters and normalize from what people type", () => {
-  const code = newSessionCode();
-  assert.equal(code.length, CODE_LENGTH);
-  assert.match(code, /^[ABCDEFGHJKMNPQRSTUVWXYZ2-9]+$/);
-  assert.equal(normalizeCode(code.toLowerCase()), code);
-  assert.equal(normalizeCode("abcd-efgh-jk"), "ABCDEFGHJK");
-  assert.equal(normalizeCode("ABCDEFGHJ0"), null); // 0 is never issued
+test("session codes are 6 digits; older 10-character codes still normalize from what people type", () => {
+  for (let i = 0; i < 50; i++) {
+    const code = newSessionCode();
+    assert.equal(code.length, CODE_LENGTH);
+    assert.match(code, /^\d{6}$/);
+    assert.equal(normalizeCode(code), code);
+  }
+  assert.equal(newSessionCode(() => 42), "000042", "leading zeros are kept");
+  assert.equal(normalizeCode(" 123 456 "), "123456");
+  assert.equal(normalizeCode("123-456"), "123456");
+  assert.equal(normalizeCode("12345"), null);
+  assert.equal(normalizeCode("1234567"), null);
+  assert.equal(normalizeCode("12345A"), null);
+  assert.equal(normalizeCode("abcd-efgh-jk"), "ABCDEFGHJK", "sessions made before 2026-12-11 keep working");
+  assert.equal(normalizeCode("ABCDEFGHJ0"), null); // 0 was never issued in the old form
   assert.equal(normalizeCode("SHORT"), null);
   assert.equal(normalizeCode(undefined), null);
+});
+
+test("wrong-code guesser is a hash of the IP, else the app user, never the raw IP", () => {
+  const a = codeGuesser({ clientIp: "203.0.113.9" });
+  assert.match(a, /^ip:[0-9a-f]{32}$/);
+  assert.ok(!a.includes("203"));
+  assert.equal(codeGuesser({ clientIp: "203.0.113.9", appUser: "6f1c2d3e-0000-4000-8000-00000000aaaa" }), a);
+  assert.equal(codeGuesser({ appUser: "6f1c2d3e-0000-4000-8000-00000000aaaa" }), "app:6f1c2d3e-0000-4000-8000-00000000aaaa");
+  assert.equal(codeGuesser({}), null);
 });
 
 test("names, dates and file types", () => {
@@ -85,15 +102,18 @@ test("host and band op lists do not overlap", () => {
 
 // ---------- ops against a fake database and S3 ----------
 
-function fakeWorld({ status = "open", expiresAt = "2099-01-01T00:00:00Z" } = {}) {
+function fakeWorld({ status = "open", expiresAt = "2099-01-01T00:00:00Z", code = "ABCDEFGHJK" } = {}) {
   const brand = { id: "b1", slug: "stashbox", name: "Stashbox" };
-  const session = { id: "5e551011-0000-4000-8000-000000000001", brandId: "b1", code: "ABCDEFGHJK", title: null, location: "Studio One", sessionDate: "2026-11-08", status, expiresAt, brandSlug: "stashbox", brandName: "Stashbox" };
+  const misses = new Map();
+  const session = { id: "5e551011-0000-4000-8000-000000000001", brandId: "b1", code, title: null, location: "Studio One", sessionDate: "2026-11-08", status, expiresAt, brandSlug: "stashbox", brandName: "Stashbox" };
   const songs = [{ id: "50000000-0000-4000-8000-000000000001", sessionId: session.id, title: "Simple Twist", slug: "simple-twist", position: 0, status: "collecting" }];
   const clips = [];
   const log = [];
   const client = {
     async query(sql, params = []) {
       log.push(sql.trim().split(/\s+/).slice(0, 4).join(" "));
+      if (sql.includes('SELECT "n" FROM "MultiCamCodeMiss"')) { const n = misses.get(params.join("|")); return { rows: n ? [{ n }] : [] }; }
+      if (sql.includes('INSERT INTO "MultiCamCodeMiss"')) { const k = params.join("|"); misses.set(k, (misses.get(k) || 0) + 1); return { rows: [] }; }
       if (sql.includes('FROM "Brand"')) return { rows: params[0] === "stashbox" ? [brand] : [] };
       if (sql.includes('FROM "MultiCamSession" s JOIN "Brand"')) return { rows: params[0] === session.code ? [session] : [] };
       if (sql.includes('SELECT * FROM "MultiCamSession"')) return { rows: params[0] === session.id && params[1] === brand.id ? [session] : [] };
@@ -124,7 +144,7 @@ function fakeWorld({ status = "open", expiresAt = "2099-01-01T00:00:00Z" } = {})
   const sent = [];
   const s3 = { async send(cmd) { sent.push(cmd.constructor.name); if (cmd.constructor.name === "CreateMultipartUploadCommand") return { UploadId: "up-1" }; if (cmd.constructor.name === "HeadObjectCommand") return { ContentLength: clips[0]?.sizeBytes }; return {}; } };
   const deps = { s3, bucket: "test-bucket", presign: async (_c, cmd) => "https://s3.example/" + cmd.constructor.name + "?part=" + (cmd.input.PartNumber ?? ""), now: () => new Date("2026-11-08T20:00:00Z") };
-  return { connect: async () => client, deps, session, songs, clips, sent, log };
+  return { connect: async () => client, deps, session, songs, clips, sent, log, misses };
 }
 
 test("unknown ops are refused before touching the database", async () => {
@@ -148,6 +168,34 @@ test("band ops need a valid, open session code", async () => {
   assert.equal(ok.body.session.brandName, "Stashbox");
   assert.equal(ok.body.songs[0].title, "Simple Twist");
   assert.equal(ok.body.session.code, undefined, "the band never gets the code back or brand ids");
+});
+
+test("a 6-digit code joins; wrong guesses are counted per phone and lock it out for a while", async () => {
+  const w = fakeWorld({ code: "048213" });
+  const ip = "198.51.100.7";
+  const ok = await handleMultiCam({ op: "join", code: "048 213", clientIp: ip }, w.connect, json, w.deps);
+  assert.equal(ok.status, 200);
+  assert.equal(w.misses.size, 0, "a right code is not counted");
+  for (let i = 0; i < CODE_MISS_LIMIT; i++) {
+    const miss = await handleMultiCam({ op: "join", code: String(100000 + i), clientIp: ip }, w.connect, json, w.deps);
+    assert.equal(miss.status, 404);
+    assert.match(miss.body.error, /6 digits/);
+  }
+  const locked = await handleMultiCam({ op: "join", code: "048213", clientIp: ip }, w.connect, json, w.deps);
+  assert.equal(locked.status, 429, "even the right code is refused once the guesses are used up");
+  const other = await handleMultiCam({ op: "join", code: "048213", clientIp: "198.51.100.8" }, w.connect, json, w.deps);
+  assert.equal(other.status, 200, "another phone is not affected");
+  const later = { ...w.deps, now: () => new Date("2026-11-08T20:20:00Z") };
+  assert.equal((await handleMultiCam({ op: "join", code: "048213", clientIp: ip }, w.connect, json, later)).status, 200, "the lock ends with its window");
+});
+
+test("the code guard never blocks joining when its table is missing", async () => {
+  const w = fakeWorld({ code: "048213" });
+  const client = await w.connect();
+  const query = client.query.bind(client);
+  client.query = async (sql, params) => { if (sql.includes("MultiCamCodeMiss")) throw Object.assign(new Error("relation does not exist"), { code: "42P01" }); return query(sql, params); };
+  assert.equal((await handleMultiCam({ op: "join", code: "048213", clientIp: "198.51.100.7" }, w.connect, json, w.deps)).status, 200);
+  assert.equal((await handleMultiCam({ op: "join", code: "111111", clientIp: "198.51.100.7" }, w.connect, json, w.deps)).status, 404);
 });
 
 test("a band upload goes start → complete, named and keyed per session and song", async () => {
@@ -207,7 +255,7 @@ test("host: create-session validates and seeds songs", async () => {
   const r = await handleMultiCam({ op: "create-session", brand: "stashbox", location: "Studio One", sessionDate: "2026-11-08", songs: ["Lovesick", "Simple Twist", ""] }, w.connect, json, w.deps);
   assert.equal(r.status, 200);
   assert.equal(w.songs.length, 2);
-  assert.match(r.body.session.code, /^[A-Z2-9]{10}$/);
+  assert.match(r.body.session.code, /^\d{6}$/);
 });
 
 test("setup action is IAM-only and a dry run by default", async () => {
@@ -218,7 +266,7 @@ test("setup action is IAM-only and a dry run by default", async () => {
   assert.equal(dry.body.mode, "dry-run");
   assert.ok(!queries.some((q) => q.includes("CREATE TABLE")));
   const applied = await runMultiCamSetup({ mode: "apply" }, connect, json);
-  assert.deepEqual(applied.body.created, ["MultiCamSession", "MultiCamSong", "MultiCamClip", "MultiCamBlockedUser"]);
+  assert.deepEqual(applied.body.created, ["MultiCamSession", "MultiCamSong", "MultiCamClip", "MultiCamBlockedUser", "MultiCamCodeMiss"]);
   assert.ok(queries.some((q) => q.includes('CREATE TABLE IF NOT EXISTS "MultiCamClip"')));
 });
 
@@ -319,8 +367,10 @@ function appWorld({ session: over = {} } = {}) {
   ];
   const clips = [];
   const blocked = new Set();
+  let misses = 0;
   const client = {
     async query(sql, p = []) {
+      if (sql.includes('INSERT INTO "MultiCamCodeMiss"')) { misses++; return { rows: [] }; }
       if (sql.includes('FROM "Brand"')) return { rows: p[0] === "stashbox" ? [brand] : [] };
       if (sql.includes('FROM "MultiCamSession" WHERE "brandId"=$1 AND "public"=true')) return { rows: session.public ? [session] : [] };
       if (sql.includes('FROM "MultiCamSession" WHERE "code"=$1')) return { rows: p[0] === session.code ? [session] : [] };
@@ -358,7 +408,7 @@ function appWorld({ session: over = {} } = {}) {
   const s3 = { async send(cmd) { if (cmd.constructor.name === "DeleteObjectCommand") { deletedKeys.push(cmd.input.Key); return {}; } if (cmd.constructor.name === "HeadObjectCommand") { const c = clips.find((x) => x.s3Key === cmd.input.Key); return { ContentLength: c?.sizeBytes }; } return {}; } };
   const deps = { s3, bucket: "test-bucket", now: () => NOW, presign: async (_c, cmd, opts) => { signed.push({ cmd: cmd.constructor.name, input: cmd.input, opts }); return "https://s3.example/put?" + cmd.input.Key; } };
   const call = (body) => handleMultiCam({ brand: "stashbox", appUser: USER, ...body }, async () => client, json, deps);
-  return { call, session, songs, clips, blocked, signed, deletedKeys };
+  return { call, session, songs, clips, blocked, signed, deletedKeys, missCount: () => misses };
 }
 
 test("app-config: Film the show appears only while a show is public, signed out too", async () => {
@@ -389,6 +439,14 @@ test("the app lists public shows and joins them by id, or any session by its QR 
   w.session.public = false;
   assert.equal((await w.call({ op: "app-session", sessionId: w.session.id })).status, 404, "a private session is not open by id");
   assert.equal((await w.call({ op: "app-session", code: "abcde-fghjk" })).status, 200, "but the QR code still works");
+});
+
+test("the app joins a 6-digit code typed in its scan box, and wrong codes are counted", async () => {
+  const w = appWorld({ session: { code: "731905", public: false } });
+  assert.equal((await w.call({ op: "app-session", code: "731 905", clientIp: "198.51.100.9" })).status, 200);
+  const miss = await w.call({ op: "app-session", code: "731906", clientIp: "198.51.100.9" });
+  assert.equal(miss.status, 404);
+  assert.equal(w.missCount(), 1);
 });
 
 test("after the show, a public session takes late uploads until its window closes", async () => {

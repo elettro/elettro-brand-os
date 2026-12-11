@@ -1,5 +1,6 @@
 "use client";
-// Elettro MultiCam band page: what a phone opens from the host's QR code (os.elettro.com/mc/<code>). No login.
+// Elettro MultiCam band page: what a phone opens from the host's QR code or after typing the 6-digit code on /mc
+// (os.elettro.com/mc/<code>). No login.
 // Pick the song and your angle, choose clips from the camera roll, and they upload straight to S3 in parts.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
@@ -58,7 +59,7 @@ export default function MultiCamBand() {
   const wakeLock = useRef<{ release: () => Promise<void> } | null>(null);
 
   const refresh = useCallback(async () => {
-    try { setSummary(await band<Summary>({ op: "join", code })); } catch (e) { setFatal(e instanceof Error ? e.message : "This MultiCam link is not valid"); }
+    try { setSummary(await band<Summary>({ op: "join", code })); } catch (e) { setFatal(e instanceof Error ? e.message : "That code doesn't match a MultiCam session"); }
   }, [code]);
 
   useEffect(() => { setName(read("mc_name")); setNameDraft(read("mc_name")); setAngle(read("mc_angle")); refresh(); }, [refresh]);
@@ -149,7 +150,7 @@ export default function MultiCamBand() {
     } catch (e) { setNote(e instanceof Error ? e.message : "Could not add the event"); }
   }
 
-  if (fatal) return <Shell><div className="card center"><div className="big">⚠️</div><h2>{fatal}</h2><p className="mu">Ask the host to show the session QR code again.</p></div></Shell>;
+  if (fatal) return <Shell><div className="card center"><div className="big">⚠️</div><h2>{fatal}</h2><p className="mu">Check the 6-digit code on the host&rsquo;s screen.</p><a className="btn" href="/mc">Type the code again</a></div></Shell>;
   if (!summary) return <Shell><div className="card center"><p className="mu">Opening the session…</p></div></Shell>;
 
   const s = summary.session;
