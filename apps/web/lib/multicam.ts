@@ -32,6 +32,17 @@ export function multicamBrandFor(requested: string | undefined): { id: string; e
   return { id, enabled: MULTICAM_BRANDS.includes(id) };
 }
 
+// The phone's IP, for the dev-api's wrong-code counter (6-digit codes, 2026-12-11). Set here on the server, never taken
+// from the request body. CloudFront's own viewer header comes first because a phone can put anything at the front of
+// x-forwarded-for. Which of these Amplify passes through has not been checked on the live site.
+export function clientIpOf(headers: Headers): string {
+  const viewer = headers.get("cloudfront-viewer-address");
+  if (viewer) return viewer.replace(/:\d+$/, "").replace(/^\[|\]$/g, "").slice(0, 64);
+  const real = headers.get("x-real-ip");
+  if (real) return real.trim().slice(0, 64);
+  return (headers.get("x-forwarded-for") || "").split(",")[0].trim().slice(0, 64);
+}
+
 // The address band members open; the QR code encodes it.
 export const MULTICAM_PUBLIC_ORIGIN = process.env.MULTICAM_PUBLIC_ORIGIN || "https://os.elettro.com";
 export function bandLink(code: string): string { return `${MULTICAM_PUBLIC_ORIGIN}/mc/${code}`; }
