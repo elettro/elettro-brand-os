@@ -116,7 +116,7 @@ function fakeWorld({ status = "open", expiresAt = "2099-01-01T00:00:00Z" } = {})
       if (sql.includes('SELECT * FROM "MultiCamClip" WHERE "id"=$1')) return { rows: clips.filter((c) => c.id === params[0] && (!sql.includes("'uploaded'") || c.status === "uploaded")) };
       if (sql.includes('UPDATE "MultiCamClip" SET "status"=\'uploaded\'')) { clips.find((c) => c.id === params[0]).status = "uploaded"; return { rows: [] }; }
       if (sql.includes('UPDATE "MultiCamClip" SET "status"=\'aborted\'')) { clips.find((c) => c.id === params[0]).status = "aborted"; return { rows: [] }; }
-      if (sql.includes('FROM "MultiCamClip"')) return { rows: clips.filter((c) => c.status !== "aborted") };
+      if (sql.includes('FROM "MultiCamClip"')) return { rows: clips.filter((c) => c.status !== "aborted" && c.status !== "deleted") };
       return { rows: [] };
     },
     async end() {}
@@ -341,22 +341,24 @@ function appWorld({ session: over = {} } = {}) {
         clips.push(c); return { rows: [{ id: c.id }] };
       }
       if (sql.includes('"appUser"=$3')) return { rows: clips.filter((c) => c.id === p[0] && c.appUser === p[2]) };
-      if (sql.includes('SELECT * FROM "MultiCamClip" WHERE "id"=$1 AND "sessionId"=$2')) return { rows: clips.filter((c) => c.id === p[0]) };
+      if (sql.includes('SELECT * FROM "MultiCamClip" WHERE "id"=$1 AND "sessionId"=$2')) return { rows: clips.filter((c) => c.id === p[0] && !(sql.includes("<>'deleted'") && c.status === "deleted")) };
+      if (sql.includes('UPDATE "MultiCamClip" SET "status"=\'deleted\'')) { clips.find((c) => c.id === p[0]).status = "deleted"; return { rows: [] }; }
       if (sql.includes('UPDATE "MultiCamClip" SET "status"=\'uploaded\'')) { clips.find((c) => c.id === p[0]).status = "uploaded"; return { rows: [] }; }
       if (sql.includes('UPDATE "MultiCamClip" SET "status"=\'aborted\'')) { clips.find((c) => c.id === p[0]).status = "aborted"; return { rows: [] }; }
       if (sql.includes('UPDATE "MultiCamClip" SET "hidden"=$3')) { const c = clips.find((x) => x.id === p[0]); if (c) c.hidden = p[2]; return { rows: c ? [{ id: c.id }] : [] }; }
       if (sql.includes('UPDATE "MultiCamClip" SET "hidden"=true WHERE "appUser"=$1')) { clips.filter((c) => c.appUser === p[0]).forEach((c) => (c.hidden = true)); return { rows: [] }; }
       if (sql.includes('JOIN "MultiCamSong" g ON g."id"=c."songId"')) return { rows: clips.filter((c) => c.appUser === p[1] && c.status !== "aborted").map((c) => ({ ...c, songTitle: songs.find((s) => s.id === c.songId).title })) };
-      if (sql.includes('FROM "MultiCamClip"')) return { rows: clips.filter((c) => c.status !== "aborted") };
+      if (sql.includes('FROM "MultiCamClip"')) return { rows: clips.filter((c) => c.status !== "aborted" && c.status !== "deleted") };
       return { rows: [] };
     },
     async end() {}
   };
   const signed = [];
-  const s3 = { async send(cmd) { if (cmd.constructor.name === "HeadObjectCommand") { const c = clips.find((x) => x.s3Key === cmd.input.Key); return { ContentLength: c?.sizeBytes }; } return {}; } };
+  const deletedKeys = [];
+  const s3 = { async send(cmd) { if (cmd.constructor.name === "DeleteObjectCommand") { deletedKeys.push(cmd.input.Key); return {}; } if (cmd.constructor.name === "HeadObjectCommand") { const c = clips.find((x) => x.s3Key === cmd.input.Key); return { ContentLength: c?.sizeBytes }; } return {}; } };
   const deps = { s3, bucket: "test-bucket", now: () => NOW, presign: async (_c, cmd, opts) => { signed.push({ cmd: cmd.constructor.name, input: cmd.input, opts }); return "https://s3.example/put?" + cmd.input.Key; } };
   const call = (body) => handleMultiCam({ brand: "stashbox", appUser: USER, ...body }, async () => client, json, deps);
-  return { call, session, songs, clips, blocked, signed };
+  return { call, session, songs, clips, blocked, signed, deletedKeys };
 }
 
 test("app-config: Film the show appears only while a show is public, signed out too", async () => {
@@ -467,6 +469,19 @@ test("host hides a clip or blocks its account; a blocked account can't upload an
   assert.equal((await w.call({ op: "app-live", sessionId: w.session.id })).status, 200, "blocked users can still look");
   await host({ op: "unblock-user", clipId: up.body.clipId });
   assert.equal(w.blocked.size, 0);
+});
+
+test("host: delete-clip removes the clip from the list and its file from S3", async () => {
+  const w = appWorld({ session: { public: true } });
+  const up = await w.call({ op: "app-start-upload", sessionId: w.session.id, songId: w.songs[0].id, contributor: "Dean", angle: "Crowd", filename: "x.mp4", size: 10 });
+  const host = (body) => w.call({ appUser: undefined, sessionId: w.session.id, ...body });
+  const r = await host({ op: "delete-clip", clipId: up.body.clipId });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.songs[0].clips.length, 0);
+  assert.equal(w.clips[0].status, "deleted");
+  assert.equal(w.deletedKeys.length, 1);
+  assert.equal(w.deletedKeys[0], w.clips[0].s3Key);
+  assert.equal((await host({ op: "delete-clip", clipId: up.body.clipId })).status, 404, "a deleted clip can't be deleted again");
 });
 
 test("host: making a session public opens late uploads after the show", async () => {

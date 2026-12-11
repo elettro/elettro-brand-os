@@ -11,7 +11,7 @@ const apiBaseUrl =
 // Kept in step with HOST_OPS / BAND_OPS in services/dev-api-lambda/multicam.mjs.
 export const HOST_OPS = [
   "create-session", "list-sessions", "get-session", "add-song", "end-session", "reopen-session", "request-make", "clip-download",
-  "set-public", "start-song", "stop-song", "hide-clip", "block-user", "unblock-user"
+  "set-public", "start-song", "stop-song", "hide-clip", "block-user", "unblock-user", "delete-clip"
 ] as const;
 export const BAND_OPS = ["join", "band-add-song", "start-upload", "complete-upload", "abort-upload"] as const;
 // The Stashbox Radio app (2026-12-03): signed-in listeners film for public sessions or ones whose QR they scanned.
