@@ -18,7 +18,6 @@ const NAV: NavSection[] = [
     { label: "Assets", href: "/assets" },
     { label: "Content Pool", href: "/content-pool" },
     { label: "Link In Bio", href: "/link-in-bio" },
-    { label: "Collections", href: "/collections" },
     { label: "MultiCam", href: "/multicam" }
   ] },
   { label: "Publishing", items: [
@@ -62,7 +61,7 @@ const BRANDS = [{ id: "all", name: "All brands", timezone: "" }, ...brandConfigs
 // each follow-up that opens a page for clients flips it to "active" here.
 const CLIENT_NAV: Record<string, "active" | "soon" | "hidden"> = {
   "/": "active", "/ar": "active", "/ar/qr": "active", "/ar/sets": "active", "/review": "active", "/calendar": "active", "/assets": "active", "/content-pool": "active", "/link-in-bio": "active", "/connections": "active",
-  "/collections": "hidden", "/multicam": "hidden", "/holidays": "hidden", "/spotlight": "hidden", "/ai-gateway": "hidden", "/planner": "hidden", "/admin/estimate-builder": "hidden", "/bugs": "hidden", "/analytics": "hidden"
+  "/multicam": "hidden", "/holidays": "hidden", "/spotlight": "hidden", "/ai-gateway": "hidden", "/planner": "hidden", "/admin/estimate-builder": "hidden", "/bugs": "hidden", "/analytics": "hidden"
 };
 
 // Who is signed in: owner sees everything; a client sees only the listed brands.
