@@ -10,6 +10,10 @@ export const DEV_ORIGIN = "https://os.elettro.com";
 export const LEGACY_ORIGIN = "https://develop.d2k28tehm1a8zw.amplifyapp.com";
 export function allowedOrigin(origin: string | null): boolean { return origin === DEV_ORIGIN || origin === LEGACY_ORIGIN; }
 export const CALLBACK = DEV_ORIGIN + "/api/auth/callback";
+// A page to return to after sign-in: only a plain same-site path (no host, no "//", no query), else null.
+export function returnPath(value: string | null | undefined): string | null {
+  return value && /^\/(?!\/)[A-Za-z0-9_\-/]{0,200}$/.test(value) ? value : null;
+}
 const PREFIX = "elettro_dev_";
 
 const ssm = new SSMClient({region:"us-east-1"});

@@ -18,7 +18,6 @@ const NAV: NavSection[] = [
     { label: "Assets", href: "/assets" },
     { label: "Content Pool", href: "/content-pool" },
     { label: "Link In Bio", href: "/link-in-bio" },
-    { label: "Upload", href: "/epe-upload" },
     { label: "MultiCam", href: "/multicam" }
   ] },
   { label: "Publishing", items: [

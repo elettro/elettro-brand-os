@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { AUTH_COOKIE, CALLBACK, COGNITO_CLIENT_ID, COGNITO_DOMAIN, DEV_ORIGIN, STATE_COOKIE, cookieSettings, unseal, serverSetting, seal, ownerEmail } from "@/lib/cognito-auth";
+import { AUTH_COOKIE, CALLBACK, COGNITO_CLIENT_ID, COGNITO_DOMAIN, DEV_ORIGIN, STATE_COOKIE, cookieSettings, returnPath, unseal, serverSetting, seal, ownerEmail } from "@/lib/cognito-auth";
 import { accessFromClaims, encodeScope } from "@/lib/brand-access";
 import { brandConfigs } from "@/lib/brand-config";
 import { createPublicKey, verify, type JsonWebKey as NodeJsonWebKey } from "node:crypto";
@@ -32,7 +32,8 @@ async function verifiedClaims(jwt: string): Promise<Record<string,unknown>> {
 }
 export async function GET(request:NextRequest) {
   try {
-    const state=await unseal(request.cookies.get(STATE_COOKIE)?.value);
+    const sealed=await unseal(request.cookies.get(STATE_COOKIE)?.value);
+    const [state,next]=(sealed||"").split("|");
     if (!state || state !== request.nextUrl.searchParams.get("state")) throw Error("Invalid OAuth state");
     const code=request.nextUrl.searchParams.get("code");
     if (!code) throw Error("Missing authorization code");
@@ -50,7 +51,8 @@ export async function GET(request:NextRequest) {
     // brands whose "brand-<id>" group they are in. A user with neither gets no session.
     const access=accessFromClaims(email,claims["cognito:groups"],ownerEmail(),brandConfigs.map(b=>b.id));
     if (!access.owner && !access.brands.length) throw Error("Account not authorized");
-    const destination=NextResponse.redirect(DEV_ORIGIN+(access.owner?"/assets/add":"/?brand="+encodeURIComponent(access.brands[0])));
+    const back=access.owner?returnPath(next):null;
+    const destination=NextResponse.redirect(DEV_ORIGIN+(back||(access.owner?"/assets/add":"/?brand="+encodeURIComponent(access.brands[0]))));
     const expiration=Date.now()+8*60*60*1000;
     destination.cookies.set(AUTH_COOKIE,await seal(email+"|"+expiration+"|"+encodeScope(access)),cookieSettings(8*60*60));
     destination.cookies.delete(STATE_COOKIE);

@@ -3,8 +3,9 @@ import { LINK_CODE, LINK_HOSTS } from "@/lib/link-hosts";
 
 const CANONICAL_HOST = "os.elettro.com";
 const LEGACY_HOST = "develop.d2k28tehm1a8zw.amplifyapp.com";
-// Paths the legacy-host redirect leaves alone: API routes, MCP discovery and the Claude upload page stay put for existing connectors.
-const LEGACY_PASS = /^\/(api\/|_next\/|\.well-known\/|epe-upload|favicon|tiktok)/;
+// Paths the legacy-host redirect leaves alone: API routes and MCP discovery stay put for existing connectors.
+// Old upload links (/epe-upload#...) do move: the browser keeps the #link part across the redirect, and sign-in lives on os.elettro.com.
+const LEGACY_PASS = /^\/(api\/|_next\/|\.well-known\/|favicon|tiktok)/;
 
 export function middleware(request: NextRequest) {
   const hosts = [request.headers.get("host"), request.headers.get("x-forwarded-host")].map(value => (value || "").toLowerCase().split(":")[0]);

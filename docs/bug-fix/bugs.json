@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-11-07",
+  "updated_at": "2026-12-11",
   "source_of_truth": "docs/bug-fix/",
   "workflow": "docs/bug-fix/AGENT_WORKFLOW.md",
   "bugs": [
@@ -210,6 +210,37 @@
       "record": "docs/bug-fix/fixed/EOS-BUG-0001.md",
       "symptom": "Clicking Disconnect on the Elettro LinkedIn card showed \"Disconnect failed (HTTP 404)\".",
       "future_repair": "See `repairs/api-gateway-routes.md` and `docs/admin/new-api-route.md`. Short form: a gateway 404 means the route is missing;\na gateway 500 with the Lambda working when invoked directly means the Lambda resource policy lacks the route."
+    },
+    {
+      "id": "EOS-BUG-0009",
+      "title": "Claude upload link lands on the dashboard instead of the Upload page",
+      "status": "Fixed",
+      "verification": "Pending",
+      "severity": "Medium",
+      "area": "Auth/Access",
+      "environment": "DEV",
+      "reported_at": "2026-12-11",
+      "fixed_at": "2026-12-11",
+      "verified_at": null,
+      "root_cause": "Upload link pointed at the legacy Amplify host; sign-in there crossed hosts, lost the state cookie and the #token, and returned to the default page.",
+      "fix_summary": "Links on os.elettro.com, legacy /epe-upload redirects, sign-in honors next=/path, page keeps its token across sign-in.",
+      "files_changed": [
+        "apps/web/lib/ai-mcp-claude-upload.ts",
+        "apps/web/middleware.ts",
+        "apps/web/lib/cognito-auth.ts",
+        "apps/web/app/api/auth/login/route.ts",
+        "apps/web/app/api/auth/callback/route.ts",
+        "apps/web/app/epe-upload/layout.tsx",
+        "apps/web/app/epe-upload/page.tsx",
+        "apps/web/components/app-shell.tsx"
+      ],
+      "commits": [
+        "PR #481"
+      ],
+      "related": [],
+      "record": "docs/bug-fix/fixed/EOS-BUG-0009.md",
+      "symptom": "Opening a Claude upload link showed the Stashbox dashboard.",
+      "future_repair": "Check the link host is os.elettro.com and /epe-upload is not server-redirecting."
     }
   ]
 }
