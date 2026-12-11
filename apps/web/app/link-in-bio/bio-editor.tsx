@@ -59,11 +59,12 @@ export default function BioEditor({ allowedBrands, initialBrand }: { allowedBran
   const configuredHosts = Object.entries(LINK_HOSTS).filter(([, config]) => config.brand === brand && config.bio).map(([host]) => host);
   const hostname = configuredHosts[0] ?? suggestions[brand] ?? "go." + brand.replace(/[^a-z0-9-]/g,"") + ".example.com";
   const isConfigured = configuredHosts.length > 0;
-  return <div className="bio-shell">\n    <main className="bio-main">
+  return <div className="bio-shell">
+    <main className="bio-main">
       <header className="bio-topbar">
         <div><span className="bio-eyebrow">BRAND EXPERIENCE</span><h1>Link In Bio</h1><p>Build the page first. Connect a custom domain later.</p></div>
         <div className="bio-top-actions">
-          <select aria-label="Brand" value={brand} onChange={e=>setBrand(e.target.value)}>{allowedBrands.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select>
+          <select aria-label="Brand" value={brand} onChange={e=>{ setBrand(e.target.value); window.location.assign("/link-in-bio?brand=" + encodeURIComponent(e.target.value)); }}>{allowedBrands.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select>
           <button className="bio-primary" onClick={save}>Save draft</button>
         </div>
       </header>
