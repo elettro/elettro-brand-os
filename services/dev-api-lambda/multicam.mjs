@@ -1,7 +1,7 @@
 // Elettro MultiCam intake (2026-11-01). Spec: docs/multicam/ELETTRO-MULTICAM-SPEC.md
 //
-// A host (the owner, signed in to Elettro OS) opens a session for a brand and shows its QR code. Anyone in the room
-// scans it and uploads their phone clips for a song straight to S3 (presigned multipart, no AWS keys on the phone).
+// A host (the owner, signed in to Elettro OS) opens a session for a brand and shows its 6-digit code (and a QR that
+// carries it). Anyone in the room types or scans it and uploads their phone clips for a song straight to S3 (presigned multipart, no AWS keys on the phone).
 // The host sees which angles arrived and taps "Make it", which records the request (the auto-edit worker is Phase 3).
 //
 // One HTTP route, POST /multicam, behind the shared connect key like every other route. The web app calls it from two
@@ -15,7 +15,7 @@
 // phone with the camera open counts down and records), hide clips and block a user. Public sessions keep taking app
 // uploads for some days after the show (uploadsUntil), so people can add clips to songs that are already done.
 
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import {
   S3Client, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand,
   AbortMultipartUploadCommand, HeadObjectCommand, GetObjectCommand, PutObjectCommand, DeleteObjectCommand
@@ -24,8 +24,16 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 // ---------- pure helpers (unit-tested in tests/multicam.test.mjs) ----------
 
-const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I/L
-export const CODE_LENGTH = 10;
+// Join codes (2026-12-11, Dean): six digits, typed on the band page (os.elettro.com/mc) or in the Stashbox app's
+// "Scan the band's QR code" box, or carried by the host's QR. Sessions made before then keep their 10-character code
+// until they end, so normalizeCode still accepts that form.
+export const CODE_LENGTH = 6;
+const LEGACY_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I/L
+const LEGACY_CODE_LENGTH = 10;
+// Six digits are guessable, so wrong codes are counted per caller (a hash of the phone's IP, else the app user):
+// after CODE_MISS_LIMIT misses in CODE_MISS_WINDOW_SECONDS every code is refused until the window ends.
+export const CODE_MISS_LIMIT = 10;
+export const CODE_MISS_WINDOW_SECONDS = 600;
 export const MAX_CLIP_BYTES = 20 * 1024 ** 3;         // 20 GiB, far above a 4K30 song
 export const MIN_PART_BYTES = 16 * 1024 ** 2;         // 16 MiB parts; S3 minimum is 5 MiB
 export const MAX_PARTS = 10000;                       // S3 limit
@@ -42,17 +50,52 @@ export const LONG_TAKE_SLUG = "several-songs-long-take";
 const VIDEO_EXT = ["mp4", "mov", "m4v", "webm", "3gp", "mkv"];
 const AUDIO_EXT = ["wav", "m4a", "mp3", "aac", "aif", "aiff", "flac"];
 
-export function newSessionCode(bytes = randomBytes(CODE_LENGTH)) {
-  let out = "";
-  for (let i = 0; i < CODE_LENGTH; i++) out += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
-  return out;
+export function newSessionCode(pick = () => randomInt(0, 10 ** CODE_LENGTH)) {
+  return String(pick()).padStart(CODE_LENGTH, "0");
 }
 
 export function normalizeCode(value) {
   const code = String(value || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
-  if (code.length !== CODE_LENGTH) return null;
-  for (const ch of code) if (!CODE_ALPHABET.includes(ch)) return null;
-  return code;
+  if (code.length === CODE_LENGTH && /^\d+$/.test(code)) return code;
+  if (code.length === LEGACY_CODE_LENGTH && [...code].every((ch) => LEGACY_CODE_ALPHABET.includes(ch))) return code;
+  return null;
+}
+
+// Who is guessing: the phone's IP (passed by the web proxies, never by the phone itself), hashed so no IP is stored.
+export function codeGuesser({ clientIp, appUser } = {}) {
+  const ip = String(clientIp || "").trim().slice(0, 64);
+  if (ip) return "ip:" + createHash("sha256").update(ip).digest("hex").slice(0, 32);
+  const user = cleanAppUser(appUser);
+  return user ? "app:" + user : null;
+}
+
+// Refuses a caller who has used up their wrong guesses, even when this code is right. A missing table (setup not
+// re-run yet) only logs: joining must not break because of the guard.
+async function checkCodeGuesses(client, guesser, now) {
+  if (!guesser) return;
+  const window = Math.floor(now.getTime() / 1000 / CODE_MISS_WINDOW_SECONDS);
+  try {
+    const row = (await client.query(`SELECT "n" FROM "MultiCamCodeMiss" WHERE "guesser"=$1 AND "window"=$2`, [guesser, window])).rows[0];
+    if (row && Number(row.n) >= CODE_MISS_LIMIT) throw new Bad(429, "Too many wrong codes. Wait a few minutes and try again.");
+  } catch (error) {
+    if (error instanceof Bad) throw error;
+    console.warn("[multicam] code guard unavailable", error?.code || error?.name);
+  }
+}
+
+async function countCodeMiss(client, guesser, now) {
+  if (!guesser) return;
+  const window = Math.floor(now.getTime() / 1000 / CODE_MISS_WINDOW_SECONDS);
+  try {
+    await client.query(
+      `INSERT INTO "MultiCamCodeMiss" ("guesser","window","n") VALUES ($1,$2,1)
+       ON CONFLICT ("guesser","window") DO UPDATE SET "n"="MultiCamCodeMiss"."n"+1`,
+      [guesser, window]
+    );
+    await client.query(`DELETE FROM "MultiCamCodeMiss" WHERE "window" < $1`, [window - 144]);
+  } catch (error) {
+    console.warn("[multicam] code guard unavailable", error?.code || error?.name);
+  }
 }
 
 export function slug(value, max = 40) {
@@ -270,9 +313,16 @@ const TABLES_SQL = [
     "blockedBy" TEXT,
     "reason" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  // 2026-12-11: six-digit join codes; wrong guesses per caller per 10-minute window (no IPs, only a hash).
+  `CREATE TABLE IF NOT EXISTS "MultiCamCodeMiss" (
+    "guesser" TEXT NOT NULL,
+    "window" BIGINT NOT NULL,
+    "n" INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY ("guesser","window")
   )`
 ];
-const TABLES = ["MultiCamSession", "MultiCamSong", "MultiCamClip", "MultiCamBlockedUser"];
+const TABLES = ["MultiCamSession", "MultiCamSong", "MultiCamClip", "MultiCamBlockedUser", "MultiCamCodeMiss"];
 // Columns added after the first setup, as "Table.column"; a dry run lists the ones still missing.
 const ADDED_COLUMNS = [
   "MultiCamSong.makeStyle", "MultiCamSong.makeOutputs",
@@ -332,7 +382,10 @@ export async function handleMultiCam(body, connectDatabase, json, deps = {}) {
   const op = String(body?.op || "");
   if (!HOST_OPS.includes(op) && !BAND_OPS.includes(op) && !APP_OPS.includes(op)) return json(400, { ok: false, error: "Unknown MultiCam op" });
   if (APP_OPS.includes(op) && !PUBLIC_APP_OPS.includes(op) && !cleanAppUser(body.appUser)) return json(401, { ok: false, error: "Sign in to Stashbox to film" });
-  const ctx = { s3: deps.s3 || s3(), presign: deps.presign || getSignedUrl, bucket: deps.bucket ?? bucketName(), now: deps.now || (() => new Date()) };
+  const ctx = {
+    s3: deps.s3 || s3(), presign: deps.presign || getSignedUrl, bucket: deps.bucket ?? bucketName(), now: deps.now || (() => new Date()),
+    guesser: codeGuesser(body)
+  };
   let client;
   try {
     client = await connectDatabase();
@@ -423,7 +476,7 @@ async function hostOp(op, body, client, ctx) {
     const hours = Math.min(72, Math.max(1, Number(body.hours) || DEFAULT_SESSION_HOURS));
     const expiresAt = new Date(ctx.now().getTime() + hours * 3600 * 1000);
     let session;
-    for (let attempt = 0; attempt < 5 && !session; attempt++) {
+    for (let attempt = 0; attempt < 10 && !session; attempt++) {
       const code = newSessionCode();
       session = (await client.query(
         `INSERT INTO "MultiCamSession" ("brandId","code","title","location","sessionDate","expiresAt","createdBy")
@@ -569,16 +622,20 @@ async function hostOp(op, body, client, ctx) {
 
 // ----- band ops: the session code is the only credential -----
 
-async function openSessionByCode(client, code, now) {
+async function openSessionByCode(client, code, ctx) {
+  const now = ctx.now();
+  await checkCodeGuesses(client, ctx.guesser, now);
   const clean = normalizeCode(code);
-  if (!clean) throw new Bad(404, "This MultiCam link is not valid");
-  const row = (await client.query(
+  const row = clean ? (await client.query(
     `SELECT s.*, b."slug" AS "brandSlug", b."name" AS "brandName" FROM "MultiCamSession" s JOIN "Brand" b ON b."id"=s."brandId" WHERE s."code"=$1`,
     [clean]
-  )).rows[0];
-  if (!row) throw new Bad(404, "This MultiCam link is not valid");
+  )).rows[0] : null;
+  if (!row) {
+    await countCodeMiss(client, ctx.guesser, now);
+    throw new Bad(404, "That code doesn't match a MultiCam session. Check the 6 digits and try again.");
+  }
   const session = { ...row, sessionDate: isoOf(row.sessionDate) };
-  if (!sessionIsOpen(session, now)) throw new Bad(410, "This session has ended. Ask the host for a new QR code.");
+  if (!sessionIsOpen(session, now)) throw new Bad(410, "This session has ended. Ask the host for the new code.");
   return session;
 }
 
@@ -599,7 +656,7 @@ async function bandSummary(client, session) {
 }
 
 async function bandOp(op, body, client, ctx) {
-  const session = await openSessionByCode(client, body.code, ctx.now());
+  const session = await openSessionByCode(client, body.code, ctx);
 
   if (op === "join") return bandSummary(client, session);
 
@@ -673,11 +730,16 @@ async function bandOp(op, body, client, ctx) {
 // nobody else's, so nothing one user films is shown to another (Apple's user-generated-content rules then mostly
 // don't apply; the host still hides clips and blocks accounts).
 
-async function appSession(client, brand, body, now) {
-  const code = body.code ? normalizeCode(body.code) : null;
+async function appSession(client, brand, body, now, guesser = null) {
   let row;
-  if (code) {
-    row = (await client.query(`SELECT * FROM "MultiCamSession" WHERE "code"=$1 AND "brandId"=$2`, [code, brand.id])).rows[0];
+  if (body.code) {
+    await checkCodeGuesses(client, guesser, now);
+    const code = normalizeCode(body.code);
+    row = code ? (await client.query(`SELECT * FROM "MultiCamSession" WHERE "code"=$1 AND "brandId"=$2`, [code, brand.id])).rows[0] : null;
+    if (!row) {
+      await countCodeMiss(client, guesser, now);
+      throw new Bad(404, "That code doesn't match a show. Check the 6 digits and try again.");
+    }
   } else if (/^[0-9a-f-]{36}$/i.test(String(body.sessionId || ""))) {
     row = (await client.query(`SELECT * FROM "MultiCamSession" WHERE "id"=$1 AND "brandId"=$2 AND "public"=true`, [body.sessionId, brand.id])).rows[0];
   }
@@ -721,7 +783,7 @@ async function appOp(op, body, client, ctx) {
     };
   }
 
-  const { session, live, late } = await appSession(client, brand, body, now);
+  const { session, live, late } = await appSession(client, brand, body, now, ctx.guesser);
   const blocked = !!(await client.query(`SELECT 1 FROM "MultiCamBlockedUser" WHERE "appUser"=$1`, [appUser])).rows[0];
 
   if (op === "app-live") {

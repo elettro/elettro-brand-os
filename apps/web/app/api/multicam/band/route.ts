@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { allowedOrigin } from "@/lib/cognito-auth";
-import { BAND_OPS, multicamCall } from "@/lib/multicam";
+import { BAND_OPS, clientIpOf, multicamCall } from "@/lib/multicam";
 export const runtime = "nodejs";
 
-// Band side of Elettro MultiCam: public, no login. The session code from the host's QR is the only credential and the
-// dev-api checks it (valid, open, not expired) on every call; only the band ops are allowed through here.
+// Band side of Elettro MultiCam: public, no login. The session's 6-digit code (typed, or carried by the host's QR) is the
+// only credential and the dev-api checks it (valid, open, not expired, not too many wrong guesses from this phone) on
+// every call; only the band ops are allowed through here.
 const FIELDS = ["op", "code", "songId", "title", "contributor", "angle", "filename", "size", "contentType", "clipId", "parts"];
 
 export async function POST(request: NextRequest) {
@@ -19,7 +20,7 @@ export async function POST(request: NextRequest) {
   // Pass only the fields the band ops use; nothing like brand or sessionId can be smuggled to a host op.
   const body = Object.fromEntries(FIELDS.filter((k) => raw[k] !== undefined).map((k) => [k, raw[k]]));
   try {
-    const { status, data } = await multicamCall(body);
+    const { status, data } = await multicamCall({ ...body, clientIp: clientIpOf(request.headers) });
     return NextResponse.json(data, { status });
   } catch (error) {
     console.error("MultiCam band call failed", error instanceof Error ? error.name : "UnknownError");

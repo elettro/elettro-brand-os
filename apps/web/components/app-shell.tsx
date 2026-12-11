@@ -72,7 +72,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "/";
   const [scope, setScope] = useState<Scope | null>(null);
   const [showAr, setShowAr] = useState(false);
-  const bare = BARE.some((p) => pathname.startsWith(p));
+  const bare = pathname === "/mc" || BARE.some((p) => pathname.startsWith(p));
   useEffect(() => {
     if (bare) return;
     fetch("/api/auth/status", { cache: "no-store" })

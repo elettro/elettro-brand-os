@@ -70,6 +70,9 @@ export function MultiCamHost({ brand, brandName, publicOrigin }: { brand: string
   }, [detail?.session.id, detail?.session.open, !!detail?.session.live, brand]);
 
   const link = detail ? `${publicOrigin}/mc/${detail.session.code}` : "";
+  // Six digits read as "123 456" (2026-12-11); a session made before then keeps its longer code as it was.
+  const shownCode = detail ? (/^\d{6}$/.test(detail.session.code) ? `${detail.session.code.slice(0, 3)} ${detail.session.code.slice(3)}` : detail.session.code) : "";
+  const joinPage = `${publicOrigin.replace(/^https?:\/\//, "")}/mc`;
   const qrSvg = useMemo(() => {
     if (!link) return "";
     const q = qrcode(0, "M"); q.addData(link); q.make();
@@ -124,7 +127,7 @@ export function MultiCamHost({ brand, brandName, publicOrigin }: { brand: string
     <div className="mcx">
       <style>{CSS}</style>
       <div className="mcx-head">
-        <div><h1>MultiCam</h1><p className="mcx-mu">Every phone in the room, one multi-cam video. Start a session, show the QR, everyone uploads, tap Make it.</p></div>
+        <div><h1>MultiCam</h1><p className="mcx-mu">Every phone in the room, one multi-cam video. Start a session, show the 6-digit code, everyone uploads, tap Make it.</p></div>
         <span className="mcx-brand">{brandName}</span>
       </div>
       {error && <p className="mcx-err">{error}</p>}
@@ -137,7 +140,7 @@ export function MultiCamHost({ brand, brandName, publicOrigin }: { brand: string
             <label className="mcx-lbl">Date<input className="mcx-input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
             <label className="mcx-lbl">Title (optional)<input className="mcx-input" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder="Stashbox Does Dylan rehearsal" /></label>
             <label className="mcx-lbl">Events (optional, one per line; the band can add more)<textarea className="mcx-input" rows={4} value={songs} onChange={(e) => setSongs(e.target.value)} /></label>
-            <button className="mcx-btn" disabled={busy || !location.trim() || !date} onClick={start}>Start session &amp; show QR</button>
+            <button className="mcx-btn" disabled={busy || !location.trim() || !date} onClick={start}>Start session &amp; show code</button>
           </section>
           <section className="mcx-card">
             <h2>Sessions</h2>
@@ -158,21 +161,22 @@ export function MultiCamHost({ brand, brandName, publicOrigin }: { brand: string
                 <div className="mcx-qr" dangerouslySetInnerHTML={{ __html: qrSvg }} />
                 <div className="mcx-qrinfo">
                   <h2>{detail.session.brandName} · {detail.session.title || detail.session.location}</h2>
-                  <p className="mcx-mu">{detail.session.sessionDate} · {detail.session.open ? <>open until {new Date(detail.session.expiresAt).toLocaleString()}</> : <b>ended — the QR no longer works</b>}</p>
-                  <p className="mcx-code">{link}</p>
+                  <p className="mcx-mu">{detail.session.sessionDate} · {detail.session.open ? <>open until {new Date(detail.session.expiresAt).toLocaleString()}</> : <b>ended — the code no longer works</b>}</p>
+                  <div className="mcx-join"><span className="mcx-mu small">Join code</span><span className="mcx-bigcode">{shownCode}</span></div>
+                  <p className="mcx-mu small">Phones: open <b>{joinPage}</b> and type the code, or scan the QR. Stashbox app: <b>Scan the band&rsquo;s QR code</b>, then type the code or scan.</p>
                   <div className="mcx-actions">
                     <button className="mcx-btn ghost" onClick={() => { navigator.clipboard?.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied ✓" : "Copy link"}</button>
                     {detail.session.open
                       ? <button className="mcx-btn ghost" disabled={busy} onClick={() => op({ op: "end-session" })}>End session</button>
                       : <button className="mcx-btn ghost" disabled={busy} onClick={() => op({ op: "reopen-session" })}>Reopen</button>}
                   </div>
-                  <p className="mcx-mu small">Only you can open this page. Anyone who scans the QR can upload until the session ends. Delivery folder: <code>{detail.session.deliveryFolder}</code></p>
+                  <p className="mcx-mu small">Only you can open this page. Anyone with the code can upload until the session ends. Delivery folder: <code>{detail.session.deliveryFolder}</code></p>
                   <div className="mcx-app">
                     <label><input type="checkbox" checked={detail.session.public} disabled={busy} onChange={(e) => op({ op: "set-public", public: e.target.checked, lateDays })} /> <b>Public in the Stashbox app</b></label>
                     <label className="mcx-mu small">late uploads for <select className="mcx-input mcx-small" value={lateDays} onChange={(e) => { const d = Number(e.target.value); setLateDays(d); if (detail.session.public) op({ op: "set-public", public: true, lateDays: d }); }}>{LATE_DAYS.map((d) => <option key={d} value={d}>{d} days</option>)}</select> after the show</label>
                     <p className="mcx-mu small">{detail.session.public
                       ? <>Signed-in Stashbox listeners see this show in the app and can film it. {detail.session.uploadsUntil ? <>They can add clips until {new Date(detail.session.uploadsUntil).toLocaleString()}.</> : "No uploads after the show."}</>
-                      : "Off: only people with the QR can upload (the app can scan it too)."}</p>
+                      : "Off: only people with the code can upload (the app takes the code too)."}</p>
                   </div>
                 </div>
               </div>
@@ -281,7 +285,8 @@ const CSS = `
 .mcx-qr{width:220px;height:220px;background:#fff;border-radius:12px;padding:8px;flex:none}
 .mcx-qr svg{width:100%;height:100%}
 .mcx-qrinfo{flex:1;min-width:240px;display:flex;flex-direction:column;gap:8px}
-.mcx-code{font-family:monospace;word-break:break-all;margin:0}
+.mcx-join{display:flex;flex-direction:column;gap:2px}
+.mcx-bigcode{font-family:'Space Grotesk',monospace;font-size:56px;font-weight:700;letter-spacing:.08em;line-height:1.1;font-variant-numeric:tabular-nums}
 .mcx-actions{display:flex;gap:8px;flex-wrap:wrap}
 .mcx-songhead{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .mcx-songhead h2{flex:1}
