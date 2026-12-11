@@ -26,6 +26,12 @@ export const MULTICAM_APP_BRAND = process.env.MULTICAM_APP_BRAND || "stashbox";
 // Brands that can run a MultiCam session (Stashbox first; add a brand here to open it up).
 export const MULTICAM_BRANDS = ["stashbox", "elettro"];
 
+// Which brand /multicam shows: the header's ?brand=, else Stashbox (the page has no "all brands" view).
+export function multicamBrandFor(requested: string | undefined): { id: string; enabled: boolean } {
+  const id = requested && requested !== "all" ? requested : MULTICAM_BRANDS[0];
+  return { id, enabled: MULTICAM_BRANDS.includes(id) };
+}
+
 // The address band members open; the QR code encodes it.
 export const MULTICAM_PUBLIC_ORIGIN = process.env.MULTICAM_PUBLIC_ORIGIN || "https://os.elettro.com";
 export function bandLink(code: string): string { return `${MULTICAM_PUBLIC_ORIGIN}/mc/${code}`; }

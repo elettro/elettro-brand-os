@@ -31,8 +31,7 @@ function outputsText(o: McOutputs | null) {
   return [o.full && "16:9 full video", o.shorts ? `${o.shorts} short${o.shorts > 1 ? "s" : ""} 9:16` : "", o.stills && "stills", QUALITY_LABEL[o.quality]].filter(Boolean).join(" · ");
 }
 
-export function MultiCamHost({ brands, publicOrigin }: { brands: string[]; publicOrigin: string }) {
-  const [brand, setBrand] = useState(brands[0]);
+export function MultiCamHost({ brand, brandName, publicOrigin }: { brand: string; brandName: string; publicOrigin: string }) {
   const [sessions, setSessions] = useState<McSessionRow[]>([]);
   const [detail, setDetail] = useState<McSessionDetail | null>(null);
   const [error, setError] = useState("");
@@ -111,7 +110,7 @@ export function MultiCamHost({ brands, publicOrigin }: { brands: string[]; publi
       <style>{CSS}</style>
       <div className="mcx-head">
         <div><h1>MultiCam</h1><p className="mcx-mu">Every phone in the room, one multi-cam video. Start a session, show the QR, everyone uploads, tap Make it.</p></div>
-        <select className="mcx-input mcx-brand" value={brand} onChange={(e) => setBrand(e.target.value)}>{brands.map((b) => <option key={b} value={b}>{b}</option>)}</select>
+        <span className="mcx-brand">{brandName}</span>
       </div>
       {error && <p className="mcx-err">{error}</p>}
 
@@ -248,7 +247,7 @@ const CSS = `
 .mcx-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
 .mcx-lbl{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
 .mcx-input{background:var(--panel-soft);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:9px 10px;font:inherit}
-.mcx-brand{width:auto}
+.mcx-brand{font-weight:600;opacity:.8;white-space:nowrap}
 .mcx-btn{background:var(--accent);color:#04121a;border:0;border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer}
 .mcx-btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent)}
 .mcx-btn:disabled,.mcx-make:disabled{opacity:.45;cursor:default}
