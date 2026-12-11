@@ -121,6 +121,20 @@ input {
   cursor: default;
 }
 
+/* A green "NEW" tag beside a nav item (Fine Tuning, Dean 2026-12-11). */
+.nav-new {
+  margin-left: 7px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--success);
+  color: #04202a;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+
 .nav-item.soon small {
   font-size: 10px;
   text-transform: uppercase;

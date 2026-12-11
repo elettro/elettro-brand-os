@@ -10,7 +10,7 @@ import { brandConfigs } from "@/lib/brand-config";
 
 // One frame for every logged-in page: header on top, grouped rail on the left.
 // Items without an href are planned pages, shown greyed as "soon".
-type NavItem = { label: string; href?: string; children?: Array<{ label: string; href: string }> };
+type NavItem = { label: string; href?: string; badge?: string; children?: Array<{ label: string; href: string }> };
 type NavSection = { label: string; items: NavItem[] };
 const NAV: NavSection[] = [
   { label: "Workspace", items: [
@@ -29,7 +29,8 @@ const NAV: NavSection[] = [
     { label: "Connections", href: "/connections" }
   ] },
   { label: "Intelligence", items: [
-    { label: "Analytics", href: "/analytics" }
+    { label: "Analytics", href: "/analytics" },
+    { label: "Fine Tuning", href: "/fine-tuning", badge: "New" }
   ] },
   { label: "Settings", items: [
     { label: "Brands" }
@@ -61,7 +62,7 @@ const BRANDS = [{ id: "all", name: "All brands", timezone: "" }, ...brandConfigs
 // each follow-up that opens a page for clients flips it to "active" here.
 const CLIENT_NAV: Record<string, "active" | "soon" | "hidden"> = {
   "/assets/add": "hidden",
-  "/": "active", "/ar": "active", "/ar/qr": "active", "/ar/sets": "active", "/review": "active", "/calendar": "active", "/assets": "active", "/content-pool": "active", "/link-in-bio": "active", "/connections": "active",
+  "/": "active", "/ar": "active", "/ar/qr": "active", "/ar/sets": "active", "/review": "active", "/calendar": "active", "/assets": "active", "/content-pool": "active", "/link-in-bio": "active", "/connections": "active", "/fine-tuning": "active",
   "/multicam": "hidden", "/holidays": "hidden", "/spotlight": "hidden", "/ai-gateway": "hidden", "/planner": "hidden", "/admin/estimate-builder": "hidden", "/bugs": "hidden", "/analytics": "hidden"
 };
 
@@ -125,9 +126,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </details>
                 ) :
                 item.href && itemState(item) === "active" ? (
-                  <Suspense key={item.label} fallback={<Link href={item.href} className={`nav-item${isActive(item.href) ? " active" : ""}`}>{item.label}</Link>}>
+                  <Suspense key={item.label} fallback={<Link href={item.href} className={`nav-item${isActive(item.href) ? " active" : ""}`}>{item.label}{item.badge && <small className="nav-new">{item.badge}</small>}</Link>}>
                     <NavLink href={item.href} className={`nav-item${isActive(item.href) ? " active" : ""}`}>
-                      {item.label}
+                      {item.label}{item.badge && <small className="nav-new">{item.badge}</small>}
                     </NavLink>
                   </Suspense>
                 ) : (

@@ -6,6 +6,7 @@
  *   set-status  approve, skip or un-approve posts (never touches queued/published ones)
  *   approve-range  approve every planned post in a date range (e.g. a whole week)
  *   reset-week  delete a week's not-yet-sent posts and un-approve the week (back to "Plan this week")
+ *   fine-tuning-get|save|reset|dismiss|suggest  the Fine Tuning page (fine-tuning.mjs)
  *   edit        rewrite a post's caption and hashtags
  *   tiktok-approve  approve one TikTok post with the settings TikTok requires the creator to pick
  *              (who can view, comments/duet/stitch, content disclosure); TikTok posts can't be
@@ -26,6 +27,7 @@
 import { queueCustomPost } from "./linkedin-custom.mjs";
 import { calendarMonth, replanSlot } from "./calendar.mjs";
 import { brandAnalytics } from "./analytics.mjs";
+import { fineTuningGet, fineTuningSave, fineTuningReset, fineTuningDismiss, fineTuningSuggest } from "./fine-tuning.mjs";
 import { whyOf } from "./post-why.mjs";
 import { listChanges, decideChange, refreshChanges } from "./planner-changes.mjs";
 import { holidayList, holidayEdit, holidaySkip, holidaySwap, holidayApprove } from "./holidays.mjs";
@@ -423,6 +425,12 @@ export async function handlePlannerReview(event, body, connectDatabase, json, de
     changes: (c, b) => listChanges(c, b),
     "changes-refresh": async (c, b) => ({ code: 200, body: { ok: true, ...(await refreshChanges(c, b, deps.now)) } }),
     "change-decide": (c, b) => decideChange(c, b, body, deps.now),
+    // Fine Tuning page (fine-tuning.mjs): the brand's intelligence notes, edited per section and saved in Brand.settings.fineTuning.
+    "fine-tuning-get": (c, b) => fineTuningGet(c, b, body, deps),
+    "fine-tuning-save": (c, b) => fineTuningSave(c, b, body, deps),
+    "fine-tuning-reset": (c, b) => fineTuningReset(c, b, body, deps),
+    "fine-tuning-dismiss": (c, b) => fineTuningDismiss(c, b, body, deps),
+    "fine-tuning-suggest": (c, b) => fineTuningSuggest(c, b, body, deps),
     // Holidays (holidays.mjs): Halloween drafts per brand; approving puts them in the date's plan.
     "holiday-list": (c, b) => holidayList(c, b, body, deps.now),
     "holiday-edit": (c, b) => holidayEdit(c, b, body),

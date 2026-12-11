@@ -528,7 +528,7 @@ export function songLinkCopy(asset, slot, songFacts = {}, brandSlug = "stashbox"
  * Write copy for every planned slot. `invoke` is the Bedrock call (same shape as
  * the curator's); without a model, template copy is used for all posts.
  */
-export async function writeWeekCopy({ slots, assetsById, songFacts, links, brandSlug, modelId, invoke, recentCaptionsByAccount = {}, concurrency = 6, intelligenceRoot, promotionalMaxShare = {}, language = "en", onProgress = null }) {
+export async function writeWeekCopy({ slots, assetsById, songFacts, links, brandSlug, modelId, invoke, recentCaptionsByAccount = {}, concurrency = 6, intelligenceRoot, intelligenceOverrides = {}, promotionalMaxShare = {}, language = "en", onProgress = null }) {
   const written = [];
   const promo = promotionalSlotIds(slots, promotionalMaxShare);
   let done = 0;
@@ -546,7 +546,7 @@ export async function writeWeekCopy({ slots, assetsById, songFacts, links, brand
     };
     if (!modelId || !invoke) return { slotId: slot.slotId, facts: f, copy: fallback() };
     try {
-      const g = buildGuidance("write_copy", { brand: brandSlug, destination: slot.destination, sectors: [slot.sector] }, intelligenceRoot);
+      const g = buildGuidance("write_copy", { brand: brandSlug, destination: slot.destination, sectors: [slot.sector] }, intelligenceRoot, { overrides: intelligenceOverrides });
       const recent = [...(recentCaptionsByAccount[slot.socialAccountId] || []), ...written.filter((w) => w.socialAccountId === slot.socialAccountId).map((w) => w.text)].slice(-20);
       const user = JSON.stringify({ slot: { destination: slot.destination, placement: slot.placement, sector: slot.sector, date: slot.ymd },
         asset: { filename: asset.filename, contentGroup: asset.contentGroup, tags: (asset.tags || []).slice(0, 30) }, facts: f, recentCaptions: recent,

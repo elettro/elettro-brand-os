@@ -91,7 +91,7 @@ export function curatorInput({ brandSlug, account, weekStart, weekEnd, slots, re
  * Returns { preferences: {slotId: {assetId?, declined?, reason, gap}}, runs: [...] }.
  * Failures never block planning: that account keeps the rules picks and the error is reported.
  */
-export async function curateWeek({ plan, brandSlug, accounts, recentByAccount = {}, modelId, invoke = bedrockInvoke, intelligenceRoot, chunkSize = CURATOR_CHUNK_SLOTS, concurrency = CURATOR_CONCURRENCY }) {
+export async function curateWeek({ plan, brandSlug, accounts, recentByAccount = {}, modelId, invoke = bedrockInvoke, intelligenceRoot, intelligenceOverrides = {}, chunkSize = CURATOR_CHUNK_SLOTS, concurrency = CURATOR_CONCURRENCY }) {
   const preferences = {};
   // One call per CHUNK of an account's slots, not per whole week: a week of 40-80 slots made the answer longer than
   // MAX_OUTPUT_TOKENS, the JSON was cut off and every pick was lost (2026-11-07, Haiku 4.5). Each chunk is judged on
@@ -104,7 +104,7 @@ export async function curateWeek({ plan, brandSlug, accounts, recentByAccount = 
   const results = await mapLimit(jobs, concurrency, async ({ account, slots }) => {
     const sectors = [...new Set(slots.map((s) => s.sector).filter(Boolean))];
     try {
-      const g = buildGuidance("select_content", { brand: brandSlug, destination: account.destination, sectors }, intelligenceRoot);
+      const g = buildGuidance("select_content", { brand: brandSlug, destination: account.destination, sectors }, intelligenceRoot, { overrides: intelligenceOverrides });
       const user = JSON.stringify(curatorInput({
         brandSlug, account, weekStart: plan.weekStart, weekEnd: plan.weekEnd, slots,
         recent: recentByAccount[account.socialAccountId] || []
