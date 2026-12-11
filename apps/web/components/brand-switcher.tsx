@@ -11,6 +11,9 @@ export type BrandOption = {
 // Pages that always show one brand (no "all brands" view) and open on this one when ?brand= is absent.
 const SINGLE_BRAND_PAGES = ["/review", "/planner", "/ar", "/multicam", "/link-in-bio", "/fine-tuning"];
 const DEFAULT_SINGLE_BRAND = "stashbox";
+// Pages whose content belongs to one brand only: the dropdown offers just that brand (Dean 2026-12-11: the Estimate Builder
+// is Elettro's own services and pricing, not All brands info).
+const FIXED_BRAND_PAGES: Record<string, string> = { "/admin/estimate-builder": "elettro" };
 
 // The header dropdown and each page's own brand row share one value: the ?brand= query.
 export function BrandSwitcher({
@@ -20,10 +23,11 @@ export function BrandSwitcher({
 }) {
   const pathname = usePathname() || "/";
   const params = useSearchParams();
-  const singleBrand = SINGLE_BRAND_PAGES.some((p) => pathname.startsWith(p));
-  const options = singleBrand ? brands.filter((b) => b.id !== "all") : brands;
+  const fixed = Object.entries(FIXED_BRAND_PAGES).find(([p]) => pathname.startsWith(p))?.[1];
+  const singleBrand = !!fixed || SINGLE_BRAND_PAGES.some((p) => pathname.startsWith(p));
+  const options = fixed ? brands.filter((b) => b.id === fixed) : singleBrand ? brands.filter((b) => b.id !== "all") : brands;
   const requested = params.get("brand") ?? "";
-  const fallback = singleBrand ? DEFAULT_SINGLE_BRAND : "all";
+  const fallback = fixed ?? (singleBrand ? DEFAULT_SINGLE_BRAND : "all");
   const brandId = options.some((b) => b.id === requested) ? requested : options.some((b) => b.id === fallback) ? fallback : options[0]?.id ?? "";
 
   return (
