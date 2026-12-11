@@ -23,51 +23,123 @@ const STATUS_LABEL: Record<PlannerChange["status"], string> = {
   proposed: "Needs your OK", approved: "Approved", watching: "Watching: needs a second week", skipped: "Skipped", undone: "Undone"
 };
 
+// A change shown on the page (one row).
+function ChangeRow({ c, busy, done, onDecide }: { c: PlannerChange; busy: boolean; done: string | undefined; onDecide: (c: PlannerChange, decision: "approve" | "skip" | "undo") => void }) {
+  return <li className={done ? "an-done" : c.status === "proposed" ? undefined : "an-weak"}>
+    <div className="an-change">
+      <strong>{c.title}</strong>
+      {done
+        ? <span className="an-chip ok" role="status">✓ {done}</span>
+        : <span className={`an-chip ${c.status === "approved" ? "ok" : c.status === "proposed" ? "late" : ""}`}>{STATUS_LABEL[c.status]}{c.weightsVersion && c.status === "approved" ? ` · v${c.weightsVersion}` : ""}</span>}
+      {c.detail && <p className="muted">{c.detail}</p>}
+      {c.status === "approved" && c.outcome && <p className={c.outcome.label === "hurt" ? "an-gap" : c.outcome.label === "helped" ? "an-good" : "muted"}>
+        {outcomeText(c.outcome)}{c.outcome.undoSuggested ? ". Hurt two weeks running: Undo suggested." : ""} <span className="muted">(checked {c.outcome.checkedAt.slice(0, 10)})</span>
+      </p>}
+    </div>
+    {!done && <div className="an-actions">
+      {(c.status === "proposed" || c.status === "skipped") && <button type="button" className="status-chip" disabled={busy} onClick={() => onDecide(c, "approve")}>Approve</button>}
+      {c.status === "proposed" && <button type="button" className="status-chip" disabled={busy} onClick={() => onDecide(c, "skip")}>Skip</button>}
+      {c.status === "approved" && <button type="button" className="status-chip" disabled={busy} onClick={() => onDecide(c, "undo")}>Undo</button>}
+    </div>}
+  </li>;
+}
+
+const DONE_LABEL = { approve: "Approved", skip: "Skipped", undo: "Undone" } as const;
+// How long a row shows its "✓ Approved" before it leaves the list.
+const DONE_MS = 1500;
+
 export function ChangesPanel({ brand, initial }: { brand: string; initial: ChangesList | null }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  async function call(action: string, extra: Record<string, string> = {}) {
-    setBusy(extra.id || action);
+  // Rows just decided on this page: show "✓ Approved" (etc.) for a moment, then the row leaves the open list.
+  const [done, setDone] = useState<Record<string, string>>({});
+  const [gone, setGone] = useState<Record<string, true>>({});
+
+  async function post(action: string, extra: Record<string, string> = {}) {
+    const r = await fetch("/api/analytics/changes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ brand, action, ...extra }) });
+    return r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
+  }
+  function finish(ids: string[]) {
+    setTimeout(() => {
+      setGone((g) => ({ ...g, ...Object.fromEntries(ids.map((id) => [id, true as const])) }));
+      router.refresh();
+    }, DONE_MS);
+  }
+  async function refresh() {
+    setBusy("changes-refresh");
     setNote(null);
     try {
-      const r = await fetch("/api/analytics/changes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ brand, action, ...extra }) });
-      const data = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
-      if (!data.ok) setNote(data.error || "That didn't work");
-      else if (action === "changes-refresh") setNote(`Checked: ${data.candidates} candidate${data.candidates === 1 ? "" : "s"}, ${data.watching} new to watch, ${data.proposed} now need your OK.`);
+      const data = await post("changes-refresh");
+      setNote(data.ok ? `Checked: ${data.candidates} candidate${data.candidates === 1 ? "" : "s"}, ${data.watching} new to watch, ${data.proposed} now need your OK.` : data.error || "That didn't work");
       router.refresh();
     } finally {
       setBusy(null);
     }
   }
+  async function decide(c: PlannerChange, decision: "approve" | "skip" | "undo") {
+    setBusy(c.id);
+    setNote(null);
+    try {
+      const data = await post("change-decide", { id: c.id, decision });
+      if (!data.ok) { setNote(data.error || "That didn't work"); return; }
+      setDone((d) => ({ ...d, [c.id]: DONE_LABEL[decision] }));
+      finish([c.id]);
+    } finally {
+      setBusy(null);
+    }
+  }
+  // One at a time: every approval writes a new planner-weights version, so they must not race each other.
+  async function approveAll(list: PlannerChange[]) {
+    setBusy("approve-all");
+    setNote(null);
+    const ok: string[] = [];
+    const failed: string[] = [];
+    try {
+      for (const c of list) {
+        const data = await post("change-decide", { id: c.id, decision: "approve" });
+        if (data.ok) { ok.push(c.id); setDone((d) => ({ ...d, [c.id]: "Approved" })); }
+        else failed.push(`${c.title}: ${data.error || "failed"}`);
+      }
+      setNote(failed.length
+        ? `Approved ${ok.length} of ${list.length}. Not approved: ${failed.join("; ")}`
+        : `✓ All ${ok.length} approved. They now count in next week's plan.`);
+      finish(ok);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   if (!initial || !initial.ok) return <section className="card an-section" aria-labelledby="an-changes">
     <h2 id="an-changes">Changes for next week</h2>
     <p className="muted">Not set up yet{initial?.error ? ` (${initial.error})` : ""}. After the next deploy the change log table is created, and proposals appear here.</p>
   </section>;
-  const open = initial.changes.filter((c) => c.status === "proposed");
-  const rest = initial.changes.filter((c) => c.status !== "proposed");
+  // A row decided here stays in the open list (showing its ✓) until it leaves; after that it shows in its new section.
+  const here = (c: PlannerChange) => !!done[c.id] && !gone[c.id];
+  const open = initial.changes.filter((c) => here(c) || (c.status === "proposed" && !gone[c.id]));
+  const pending = open.filter((c) => !done[c.id]);
+  const approved = initial.changes.filter((c) => c.status === "approved" && !here(c));
+  const rest = initial.changes.filter((c) => c.status !== "proposed" && c.status !== "approved" && !here(c));
+  const row = (c: PlannerChange) => <ChangeRow key={c.id} c={c} busy={!!busy} done={done[c.id]} onDecide={decide} />;
   return <section className="card an-section" aria-labelledby="an-changes">
     <div className="an-head-row">
       <h2 id="an-changes">Changes for next week</h2>
-      <button type="button" className="status-chip" disabled={!!busy} onClick={() => call("changes-refresh")}>{busy === "changes-refresh" ? "Checking…" : "Check now"}</button>
+      <div className="an-actions">
+        {pending.length > 1 && <button type="button" className="status-chip an-primary" disabled={!!busy} onClick={() => approveAll(pending)}>{busy === "approve-all" ? "Approving…" : `Approve all (${pending.length})`}</button>}
+        <button type="button" className="status-chip" disabled={!!busy} onClick={refresh}>{busy === "changes-refresh" ? "Checking…" : "Check now"}</button>
+      </div>
     </div>
-    <p className="muted">Planner weights v{initial.weightsVersion} · {initial.activeBoosts} boost{initial.activeBoosts === 1 ? "" : "s"} active. A finding is watched for one week and proposed only if it holds up the next. Checked automatically every Sunday night; approved changes are graded then too. Approving adds score points only; cooldowns, date windows, approvals and format rules never change. Every approval can be undone.</p>
+    <p className="muted">Planner weights v{initial.weightsVersion} · {initial.activeBoosts} boost{initial.activeBoosts === 1 ? "" : "s"} active. Approving a boost gives that post a few extra points when the planner picks next week's posts, so it comes back more often once its cooldown ends. Cooldowns, date windows, approvals and format rules never change. Checked automatically every Sunday night; approved boosts are graded then too, and every approval can be undone below.</p>
     {note && <p className="an-note" role="status">{note}</p>}
     {open.length === 0 && <p className="muted">Nothing needs your OK right now.</p>}
-    <ul className="an-list">{[...open, ...rest].map((c) => <li key={c.id} className={c.status === "proposed" ? undefined : "an-weak"}>
-      <div className="an-change">
-        <strong>{c.title}</strong>
-        <span className={`an-chip ${c.status === "approved" ? "ok" : c.status === "proposed" ? "late" : ""}`}>{STATUS_LABEL[c.status]}{c.weightsVersion && c.status === "approved" ? ` · v${c.weightsVersion}` : ""}</span>
-        {c.detail && <p className="muted">{c.detail}</p>}
-        {c.status === "approved" && c.outcome && <p className={c.outcome.label === "hurt" ? "an-gap" : c.outcome.label === "helped" ? "an-good" : "muted"}>
-          {outcomeText(c.outcome)}{c.outcome.undoSuggested ? ". Hurt two weeks running: Undo suggested." : ""} <span className="muted">(checked {c.outcome.checkedAt.slice(0, 10)})</span>
-        </p>}
-      </div>
-      <div className="an-actions">
-        {(c.status === "proposed" || c.status === "skipped") && <button type="button" className="status-chip" disabled={!!busy} onClick={() => call("change-decide", { id: c.id, decision: "approve" })}>Approve</button>}
-        {c.status === "proposed" && <button type="button" className="status-chip" disabled={!!busy} onClick={() => call("change-decide", { id: c.id, decision: "skip" })}>Skip</button>}
-        {c.status === "approved" && <button type="button" className="status-chip" disabled={!!busy} onClick={() => call("change-decide", { id: c.id, decision: "undo" })}>Undo</button>}
-      </div>
-    </li>)}</ul>
+    {open.length > 0 && <ul className="an-list">{open.map(row)}</ul>}
+    {approved.length > 0 && <details className="an-why an-sub">
+      <summary>Approved ({approved.length}): Undo is here</summary>
+      <ul className="an-list">{approved.map(row)}</ul>
+    </details>}
+    {rest.length > 0 && <details className="an-why an-sub">
+      <summary>Watching and skipped ({rest.length})</summary>
+      <ul className="an-list">{rest.map(row)}</ul>
+    </details>}
   </section>;
 }
