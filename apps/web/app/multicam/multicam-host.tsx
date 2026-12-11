@@ -47,6 +47,9 @@ export function MultiCamHost({ brand, brandName, publicOrigin }: { brand: string
   const [style, setStyle] = useState("");
   const [outputs, setOutputs] = useState<McOutputs>(DEFAULT_OUTPUTS);
   const [lateDays, setLateDays] = useState(14);
+  // Inline preview of one uploaded clip (Dean 2026-12-11). The download link is a signed S3 address; a <video> plays it
+  // whatever its Content-Disposition says, so no API change is needed.
+  const [preview, setPreview] = useState<{ clipId: string; url: string } | null>(null);
 
   const act = useCallback(async <T,>(body: Record<string, unknown>) => {
     setError("");
@@ -103,6 +106,13 @@ export function MultiCamHost({ brand, brandName, publicOrigin }: { brand: string
     if (!detail) return;
     const r = await act<{ url: string }>({ op: "clip-download", sessionId: detail.session.id, clipId });
     if (r?.url) window.location.href = r.url;
+  }
+
+  async function togglePreview(clipId: string) {
+    if (!detail) return;
+    if (preview?.clipId === clipId) { setPreview(null); return; }
+    const r = await act<{ url: string }>({ op: "clip-download", sessionId: detail.session.id, clipId });
+    if (r?.url) setPreview({ clipId, url: r.url });
   }
 
   return (
@@ -184,10 +194,18 @@ export function MultiCamHost({ brand, brandName, publicOrigin }: { brand: string
                         <span><b>{c.angle}</b> · {c.contributor}{c.source === "app" && <span className="mcx-tag">app</span>}{c.recordedLive && <span className="mcx-tag">on cue</span>}{c.hidden && <span className="mcx-tag">hidden</span>}{c.blocked && <span className="mcx-tag bad">blocked</span>}</span>
                         <span className="mcx-mu">{fmtSize(c.sizeBytes)}</span>
                         <span className="mcx-clipacts">
+                          {c.status === "uploaded" && <button className="mcx-link" onClick={() => togglePreview(c.id)}>{preview?.clipId === c.id ? "Close" : "Preview"}</button>}
                           {c.status === "uploaded" ? <button className="mcx-link" onClick={() => download(c.id)}>Download</button> : <span className="mcx-mu">uploading…</span>}
                           <button className="mcx-link" disabled={busy} onClick={() => op({ op: "hide-clip", clipId: c.id, hidden: !c.hidden })}>{c.hidden ? "Unhide" : "Hide"}</button>
                           {c.source === "app" && <button className="mcx-link" disabled={busy} onClick={() => op({ op: c.blocked ? "unblock-user" : "block-user", clipId: c.id })}>{c.blocked ? "Unblock" : "Block user"}</button>}
                         </span>
+                        {preview?.clipId === c.id && (
+                          <div className="mcx-preview">
+                            {c.kind === "image"
+                              ? <img src={preview.url} alt={`${c.angle} by ${c.contributor}`} />
+                              : <video src={preview.url} controls autoPlay playsInline preload="metadata" />}
+                          </div>
+                        )}
                       </div>
                     ))}
                     {makeFor === song.id && (
@@ -281,6 +299,8 @@ const CSS = `
 .mcx-tag{margin-left:6px;font-size:11px;padding:1px 7px;border-radius:99px;background:var(--panel-soft);border:1px solid var(--line);color:var(--muted)}
 .mcx-tag.bad{color:var(--danger);border-color:var(--danger)}
 .mcx-clip.hidden{opacity:.5}
+.mcx-preview{grid-column:1/-1;padding:4px 0 8px}
+.mcx-preview video,.mcx-preview img{display:block;max-width:100%;max-height:60vh;border-radius:10px;background:#000}
 .mcx-clipacts{display:flex;gap:10px}
 .mcx-addsong .mcx-input{flex:1}
 `;
