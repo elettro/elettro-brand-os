@@ -16,6 +16,7 @@ import { whyOf } from "./post-why.mjs";
 import { addDaysToYmd, ymdInTimeZone, localDateTimeToUtc, resolvePlannerSettings, poolRejection, eligibleOn,
   sectorsOf, meetsSectorRequirements, songKeyOf, isSynthetic } from "./planner-v2.mjs";
 import { writeWeekCopy } from "./copywriter.mjs";
+import { fineTuningOverrides } from "./fine-tuning.mjs";
 import { bedrockInvoke } from "./curator.mjs";
 import { buildSongFacts, fetchRadioCatalog } from "./song-facts.mjs";
 
@@ -225,7 +226,7 @@ export async function replanSlot(client, brand, body, deps = {}) {
       sector, ymd, scheduledFor: at.toISOString(), assetId: asset.id, synthetic: isSynthetic(asset, settings) };
     const [written] = await writeWeekCopy({ slots: [slot], assetsById: new Map([[asset.id, asset]]), songFacts, links: settings.links || {},
       brandSlug: brand.slug, language: settings.language || "en", modelId, invoke, recentCaptionsByAccount: { [post.socialAccountId]: recent }, concurrency: 1,
-      promotionalMaxShare: { bluesky: 0.25, ...(settings.promotionalMaxShare || {}) } });
+      promotionalMaxShare: { bluesky: 0.25, ...(settings.promotionalMaxShare || {}) }, intelligenceOverrides: fineTuningOverrides(brand) });
     const copy = written?.copy;
     if (!copy || copy.status !== "ready") continue;
     const r = await client.query(`

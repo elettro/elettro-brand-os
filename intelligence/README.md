@@ -275,3 +275,8 @@ audience it won with.
 All generated assets enter as **pending** with provenance (source asset IDs,
 template or model, prompt), inherit their sources' restrictions, and earn
 auto-approval per template only after a sustained run of unedited approvals.
+
+## Fine Tuning overrides and platform-tip allowance (2026-12-11)
+
+- The Fine Tuning page (`/fine-tuning`) saves a brand's edited `brand.md` / `platforms.md` in `Brand.settings.fineTuning.files`. At runtime that text replaces the packaged file for that brand (`buildGuidance(task, vars, root, { overrides })`). The files in this folder stay the defaults and are what "Restore original notes" returns to.
+- `manifest.json` `separateBudgets`: a brand's platform section (`brands/{brand}/platforms.md#{destination}`) has its own 600-token allowance and does not count toward the task budget.

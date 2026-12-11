@@ -75,5 +75,8 @@
   "requiredFiles": [
     "shared/operating-principles.md",
     "brands/{brand}/brand.md"
-  ]
+  ],
+  "separateBudgets": {
+    "brands/{brand}/platforms.md#{destination}": 600
+  }
 }

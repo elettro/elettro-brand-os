@@ -7,6 +7,7 @@ import { planWeek, resolvePlannerSettings, songKeyOf, isSongLinkPlacement, songL
 import { curateWeek, bedrockInvoke } from "./curator.mjs";
 import { buildSongFacts, fetchRadioCatalog } from "./song-facts.mjs";
 import { writeWeekCopy } from "./copywriter.mjs";
+import { fineTuningOverrides } from "./fine-tuning.mjs";
 import { PLANNABLE_DESTINATIONS, PUBLISHING_FORMATS, isPlannable, formatOf, formatForBrand } from "./publishing-formats.mjs";
 import { makeReporter, writeNetwork, continueChain } from "./plan-runs.mjs";
 
@@ -270,7 +271,7 @@ async function planWeekInner(event, connectDatabase, json, { modelId = process.e
         .sort((x, y) => y.at.localeCompare(x.at)).slice(0, 10)
         .map((u) => ({ at: u.at, filename: u.filename, song: u.songKey, contentGroup: u.contentGroup }))]));
       if (report) report.step("picking");
-      const curated = await curateWeek({ plan, brandSlug, accounts, recentByAccount, modelId });
+      const curated = await curateWeek({ plan, brandSlug, accounts, recentByAccount, modelId, intelligenceOverrides: fineTuningOverrides(brand) });
       plan = planWeek({ ...input, preferences: curated.preferences });
       curator = { enabled: true, modelId, runs: curated.runs };
     }
@@ -324,7 +325,9 @@ async function planWeekInner(event, connectDatabase, json, { modelId = process.e
       songFacts, links: settings.links || {}, language: settings.language || "en", brandSlug, modelId: copyModel, invoke: copyModel ? bedrockInvoke : null,
       // At most AI_CONCURRENCY model calls at once: each is a Lambda run, and the account allows 10 in total.
       recentCaptionsByAccount, concurrency: copyModel ? Math.min(settings.copy?.concurrency || AI_CONCURRENCY, AI_CONCURRENCY) : (settings.copy?.concurrency || 6), promotionalMaxShare: { bluesky: 0.25, ...(settings.promotionalMaxShare || {}) },
-      onProgress: report ? (done, total) => report.progress(done, total) : null
+      onProgress: report ? (done, total) => report.progress(done, total) : null,
+      // The brand's Fine Tuning edits replace the packaged brand files (fine-tuning.mjs).
+      intelligenceOverrides: fineTuningOverrides(brand)
     });
     const copyBySlot = new Map(copies.map((c) => [c.slotId, c.copy]));
     for (const slot of plan.slots) slot.copy = copyBySlot.get(slot.slotId) || null;
