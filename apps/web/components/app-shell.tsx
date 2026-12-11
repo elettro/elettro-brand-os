@@ -19,7 +19,6 @@ const NAV: NavSection[] = [
     { label: "Content Pool", href: "/content-pool" },
     { label: "Link In Bio", href: "/link-in-bio" },
     { label: "Collections", href: "/collections" },
-    { label: "Upload", href: "/epe-upload" },
     { label: "MultiCam", href: "/multicam" }
   ] },
   { label: "Publishing", items: [

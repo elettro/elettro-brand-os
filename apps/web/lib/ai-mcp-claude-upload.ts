@@ -1,7 +1,7 @@
 import { connectKeyHeaders } from "@/lib/dev-api-key";
 import { enrichAfterRegistrationIfEnabled } from "@/lib/asset-ai-enrichment";
 import {createHmac,timingSafeEqual} from "node:crypto";
-import {serverSetting} from "@/lib/cognito-auth";
+import {serverSetting,DEV_ORIGIN} from "@/lib/cognito-auth";
 import {gatewayBrandConfigs} from "@/lib/brand-config";
 import {executeAiGateway,GatewayError} from "@/lib/ai-gateway";
 import {safeFilename,mediaType,normalizedMetadata,insideBrand} from "@/lib/ai-mcp-intake";
@@ -149,7 +149,7 @@ export async function prepareClaudeUploadPage(args:unknown,identity:McpIdentity)
  const plan:Portal={version:1,kind:"portal",provider:identity.clientId,brandSlug:slug,folder,filename,
   metadata:normalizedMetadata(command.metadata,filename),expiresAt:Date.now()+30*60*1000};
  const capability=await seal(plan);
- return {ok:true,uploadPage:"https://develop.d2k28tehm1a8zw.amplifyapp.com/epe-upload#"+capability,
+ return {ok:true,uploadPage:DEV_ORIGIN+"/epe-upload#"+capability,
   brandSlug:slug,folder,filename,metadata:plan.metadata,expiresInMinutes:30,uploadRequired:true,
   instruction:"Open this private upload link and select the file. The page uploads directly to Dropbox and completes EPE registration. Do not share the link. No file has been transferred yet."};
 }
@@ -158,7 +158,7 @@ export async function handleClaudeUploadPage(args:unknown){
  if(portal.version!==1||portal.kind!=="portal"||!["claude_code","claude_web"].includes(String(portal.provider))||
   !insideBrand(String(portal.brandSlug),String(portal.folder)))throw new GatewayError(403,"Invalid upload page capability");
  const identity:McpIdentity={clientId:String(portal.provider),brandSlugs:[String(portal.brandSlug)],permissions:["assets:upload","assets:write"]};
- if(command.action==="preview")return {ok:true,filename:portal.filename,folder:portal.folder,metadata:portal.metadata,maxBytes:20*1024*1024};
+ if(command.action==="preview")return {ok:true,brandSlug:portal.brandSlug,filename:portal.filename,folder:portal.folder,metadata:portal.metadata,maxBytes:20*1024*1024};
  if(command.action==="prepare")return prepareClaudeTransfer({brandSlug:portal.brandSlug,filename:portal.filename,
   folder:portal.folder,metadata:portal.metadata,size:command.size,contentHash:command.contentHash,confirmed:true},identity);
  const transfer=await open(command.transferToken,identity,portal.brandSlug);

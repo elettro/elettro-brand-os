@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { CALLBACK, COGNITO_CLIENT_ID, COGNITO_DOMAIN, STATE_COOKIE, challenge, cookieSettings, seal } from "@/lib/cognito-auth";
+import { CALLBACK, COGNITO_CLIENT_ID, COGNITO_DOMAIN, STATE_COOKIE, challenge, cookieSettings, returnPath, seal } from "@/lib/cognito-auth";
 export const runtime = "nodejs";
 export async function GET(request: Request) {
   try {
@@ -13,8 +13,10 @@ export async function GET(request: Request) {
     // Optional email typed on the public page; Cognito pre-fills it. Anything that is not a plain email is dropped.
     const hint = (new URL(request.url).searchParams.get("login_hint") || "").trim();
     if (hint.length <= 254 && /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(hint)) url.searchParams.set("login_hint", hint);
+    // Where to land after sign-in (a plain path on this site, e.g. /epe-upload); anything else falls back to the default.
+    const next = returnPath(new URL(request.url).searchParams.get("next"));
     const response = NextResponse.redirect(url);
-    response.cookies.set(STATE_COOKIE, await seal(state), cookieSettings(600));
+    response.cookies.set(STATE_COOKIE, await seal(next ? state + "|" + next : state), cookieSettings(600));
     return response;
   } catch (error) {
     const name = error instanceof Error ? error.name : "UnknownError";
