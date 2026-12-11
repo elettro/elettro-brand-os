@@ -31,8 +31,7 @@ const NAV: NavSection[] = [
     { label: "Analytics", href: "/analytics" }
   ] },
   { label: "Settings", items: [
-    { label: "Brands" },
-    { label: "Presets", href: "/presets" }
+    { label: "Brands" }
   ] },
   // Super admin only (owner): hidden from every client in CLIENT_NAV, and the page and its API are owner-only on the server.
   { label: "Admin", items: [
