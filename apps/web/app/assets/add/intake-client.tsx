@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { DropboxFolderBrowser } from "./dropbox-folder-browser";
 import { getAssets } from "@/lib/dev-api";
 
@@ -33,7 +34,10 @@ export function IntakeClient() {
   const [files, setFiles] = useState<IntakeFile[]>([]);
   const [dragActive, setDragActive] = useState(false);
   const stagedHashes = useRef(new Set<string>());
-  const [brand, setBrand] = useState("stashbox");
+  // The brand picked in the header (?brand=) chooses the brand here; "All brands" or none keeps Stashbox.
+  const picked = useSearchParams().get("brand");
+  const [brand, setBrand] = useState(() => brandChoices.some(b => b.id === picked) ? picked! : "stashbox");
+  useEffect(() => { if (picked && brandChoices.some(b => b.id === picked)) setBrand(picked); }, [picked]);
   const [plannedDropboxFolder, setPlannedDropboxFolder] = useState<string | null>(null);
   const [intakeLibrary, setIntakeLibrary] = useState<"brand"|"stock">("brand");
   const [collection, setCollection] = useState("");

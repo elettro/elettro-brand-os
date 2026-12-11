@@ -16,6 +16,7 @@ const NAV: NavSection[] = [
   { label: "Workspace", items: [
     { label: "Dashboard", href: "/" },
     { label: "Assets", href: "/assets" },
+    { label: "Upload", href: "/assets/add" },
     { label: "Content Pool", href: "/content-pool" },
     { label: "Link In Bio", href: "/link-in-bio" },
     { label: "MultiCam", href: "/multicam" }
@@ -60,6 +61,7 @@ const BRANDS = [{ id: "all", name: "All brands", timezone: "" }, ...brandConfigs
 // What a user who is not the owner (a client) sees in the rail. Pages not listed show greyed as "soon";
 // each follow-up that opens a page for clients flips it to "active" here.
 const CLIENT_NAV: Record<string, "active" | "soon" | "hidden"> = {
+  "/assets/add": "hidden",
   "/": "active", "/ar": "active", "/ar/qr": "active", "/ar/sets": "active", "/review": "active", "/calendar": "active", "/assets": "active", "/content-pool": "active", "/link-in-bio": "active", "/connections": "active",
   "/multicam": "hidden", "/holidays": "hidden", "/spotlight": "hidden", "/ai-gateway": "hidden", "/planner": "hidden", "/admin/estimate-builder": "hidden", "/bugs": "hidden", "/analytics": "hidden"
 };
@@ -91,7 +93,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const client = !!scope && !scope.owner;
   const itemState = (item: NavItem) => item.href === "/bugs" && !scope?.superAdmin ? "hidden" : (item.children ? (client ? "hidden" : "active") : !client ? "active" : item.href ? CLIENT_NAV[item.href] ?? "soon" : "soon");
   const brands = scope?.brands ? BRANDS.filter((b) => scope.brands!.includes(b.id)) : BRANDS;
-  const isActive = (href: string) => (href === "/" || href === "/ar" ? pathname === href : pathname.startsWith(href));
+  // Upload (/assets/add) sits under /assets, so Assets is not also lit on it.
+  const isActive = (href: string) => (href === "/" || href === "/ar" ? pathname === href : href === "/assets" && pathname.startsWith("/assets/add") ? false : pathname.startsWith(href));
 
   return (
     <div className="app">

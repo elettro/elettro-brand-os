@@ -1,6 +1,7 @@
 import { IntakeClient } from "./intake-client";
 import { authenticated } from "@/lib/cognito-auth";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 
 export default async function AddAssetsPage() {
   if (!(await authenticated())) redirect("/api/auth/login");
@@ -15,7 +16,7 @@ export default async function AddAssetsPage() {
         Drag in a batch, give the group only the context you know now, and let Brand OS analyze the rest.
       </p>
       <div style={{ marginTop: 20 }}>
-        <IntakeClient />
+        <Suspense fallback={null}><IntakeClient /></Suspense>
       </div>
     </main>
   );
