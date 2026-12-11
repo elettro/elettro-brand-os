@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   newSessionCode, normalizeCode, codeGuesser, CODE_MISS_LIMIT, slug, cleanLabel, isoDate, yymmdd, clipExtension, partPlan, sessionFolder, clipFilename,
-  clipKey, deliveryFolderName, sessionIsOpen, validParts, handleMultiCam, runMultiCamSetup, HOST_OPS, BAND_OPS,
+  clipKey, deliveryFolderName, sessionIsOpen, validParts, handleMultiCam, runMultiCamSetup, runMultiCamRecode, HOST_OPS, BAND_OPS,
   CODE_LENGTH, MIN_PART_BYTES, MAX_PARTS, LONG_TAKE_TITLE, LONG_TAKE_SLUG, makeRequest, cleanStyle, DEFAULT_OUTPUTS, MAX_STYLE_CHARS,
   APP_OPS, sessionWindows, liveCue, lateUploadDays, cleanAppUser, LIVE_CUE_MAX_MINUTES, MAX_APP_CLIP_BYTES, DEFAULT_LATE_UPLOAD_DAYS
 } from "../services/dev-api-lambda/multicam.mjs";
@@ -551,4 +551,32 @@ test("host: making a session public opens late uploads after the show", async ()
   assert.equal(new Date(w.session.uploadsUntil).toISOString(), "2026-11-16T02:00:00.000Z", "7 days after the live window ends");
   await host({ op: "set-public", public: false });
   assert.equal(w.session.uploadsUntil, null);
+});
+
+test("recode gives every older session a new 6-digit code; IAM-only and a dry run by default", async () => {
+  const sessions = [
+    { id: "s1", code: "ABCDEFGHJK", location: "Studio One", title: null, sessionDate: "2026-12-10", status: "open" },
+    { id: "s2", code: "UQ5UT3EA2N", location: "Apple test", title: null, sessionDate: "2026-12-04", status: "closed" },
+    { id: "s3", code: "906059", location: "New", title: null, sessionDate: "2026-12-11", status: "closed" }
+  ];
+  const connect = async () => ({
+    async query(sql, p = []) {
+      if (sql.startsWith("SELECT")) return { rows: sessions.filter((s) => !/^\d{6}$/.test(s.code)) };
+      if (sql.startsWith("UPDATE")) {
+        if (sessions.some((s) => s.code === p[0])) return { rows: [] };
+        const s = sessions.find((x) => x.id === p[1]); s.code = p[0]; return { rows: [{ id: s.id }] };
+      }
+      return { rows: [] };
+    },
+    async end() {}
+  });
+  assert.equal((await runMultiCamRecode({ requestContext: {} }, connect, json)).status, 403);
+  const dry = await runMultiCamRecode({}, connect, json);
+  assert.equal(dry.body.toRecode, 2);
+  assert.equal(sessions[0].code, "ABCDEFGHJK", "a dry run changes nothing");
+  const picks = [906059, 906059, 123456, 4321];
+  const applied = await runMultiCamRecode({ mode: "apply" }, connect, json, () => picks.shift());
+  assert.equal(applied.status, 200);
+  assert.equal(applied.body.recoded, 2);
+  assert.deepEqual(sessions.map((s) => s.code), ["123456", "004321", "906059"], "a clash with an existing code picks again");
 });
