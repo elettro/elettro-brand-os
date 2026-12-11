@@ -63,7 +63,9 @@ export function ChangesPanel({ brand, initial }: { brand: string; initial: Chang
     const timer = setTimeout(() => ac.abort(), POST_TIMEOUT_MS);
     try {
       const r = await fetch("/api/analytics/changes", { method: "POST", signal: ac.signal, headers: { "content-type": "application/json" }, body: JSON.stringify({ brand, action, ...extra }) });
-      return await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
+      const data = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
+      // 409 = someone (another tab, an earlier click) already made this decision: the page was just out of date.
+      return { ...data, alreadyDone: r.status === 409 };
     } catch (error) {
       return { ok: false, error: ac.signal.aborted ? "No answer after 30 seconds; refresh the page to see what was saved" : `Network error: ${error instanceof Error ? error.message : "request failed"}` };
     } finally {
@@ -92,8 +94,8 @@ export function ChangesPanel({ brand, initial }: { brand: string; initial: Chang
     setNote(null);
     try {
       const data = await post("change-decide", { id: c.id, decision });
-      if (!data.ok) { setNote(data.error || "That didn't work"); return; }
-      setDone((d) => ({ ...d, [c.id]: DONE_LABEL[decision] }));
+      if (!data.ok && !data.alreadyDone) { setNote(data.error || "That didn't work"); return; }
+      setDone((d) => ({ ...d, [c.id]: data.alreadyDone ? "Already done" : DONE_LABEL[decision] }));
       finish([c.id]);
     } finally {
       setBusy(null);
@@ -108,7 +110,7 @@ export function ChangesPanel({ brand, initial }: { brand: string; initial: Chang
     try {
       for (const c of list) {
         const data = await post("change-decide", { id: c.id, decision: "approve" });
-        if (data.ok) { ok.push(c.id); setDone((d) => ({ ...d, [c.id]: "Approved" })); }
+        if (data.ok || data.alreadyDone) { ok.push(c.id); setDone((d) => ({ ...d, [c.id]: data.ok ? "Approved" : "Already approved" })); }
         else failed.push(`${c.title}: ${data.error || "failed"}`);
       }
       setNote(failed.length
