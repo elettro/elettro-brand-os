@@ -51,8 +51,9 @@ instead of band logins; S3 for raw clips and rendering, Dropbox + Elettro OS Ass
   on `os.elettro.com/mc` (or in the Stashbox app's "Scan the band's QR code" box), or scan the host's QR, which opens
   `/mc/<code>`. Six digits are guessable, so the dev-api counts wrong codes per caller (`MultiCamCodeMiss`: a hash of
   the phone's IP, which the web proxies pass as `clientIp`, else the app user) and after 10 misses in 10 minutes refuses
-  every code from that caller until the window ends. Sessions made before 2026-12-11 keep their 10-character code
-  (31-letter alphabet without 0/O/1/I/L) until they end.
+  every code from that caller until the window ends. Sessions made before 2026-12-11 had a 10-character code
+  (31-letter alphabet without 0/O/1/I/L); IAM-only `recode-multicam-sessions-20261211` (dry run unless `mode:"apply"`)
+  gives each of them a new 6-digit code (Dean: every session uses 6 digits). `normalizeCode` still accepts the old form.
 - **Tables** (created by IAM-only `setup-multicam-tables-20261101`, dry run unless `mode:"apply"`): `MultiCamSession`
   (brand, code, location, date, status, expiresAt), `MultiCamSong` (title, slug, status `collecting|requested|rendering|done`, `makeStyle`, `makeOutputs`),
   `MultiCamClip` (contributor, angle, kind video/audio, filename, size, part plan, bucket, key, uploadId, status

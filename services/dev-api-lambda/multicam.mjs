@@ -358,6 +358,48 @@ export async function runMultiCamSetup(event, connectDatabase, json) {
   }
 }
 
+// Dean (2026-12-11): every session, old ones too, uses a 6-digit code. IAM-only, dry run unless mode:"apply".
+// Gives each session whose code is not 6 digits a new unique 6-digit code; its old code and QR stop working.
+export async function runMultiCamRecode(event, connectDatabase, json, pick) {
+  if (event.requestContext || event.rawPath || event.path) return json(403, { ok: false, error: "Direct IAM invocation required" });
+  const mode = event.mode === "apply" ? "apply" : "dry-run";
+  let client;
+  try {
+    client = await connectDatabase();
+    const rows = (await client.query(
+      `SELECT "id","code","location","title","sessionDate","status","expiresAt" FROM "MultiCamSession" WHERE "code" !~ '^[0-9]{6}$' ORDER BY "createdAt"`
+    )).rows;
+    const sessions = rows.map((r) => ({ id: r.id, location: r.location, title: r.title, sessionDate: isoOf(r.sessionDate), status: r.status }));
+    if (mode !== "apply") return json(200, { ok: true, mode, note: "Dry run; nothing changed", toRecode: sessions.length, sessions });
+    const changed = [];
+    const failed = [];
+    for (const row of rows) {
+      let code = null;
+      for (let attempt = 0; attempt < 10 && !code; attempt++) {
+        const next = newSessionCode(pick);
+        try {
+          const done = await client.query(
+            `UPDATE "MultiCamSession" SET "code"=$1,"updatedAt"=CURRENT_TIMESTAMP WHERE "id"=$2
+               AND NOT EXISTS (SELECT 1 FROM "MultiCamSession" WHERE "code"=$1) RETURNING "id"`,
+            [next, row.id]
+          );
+          if (done.rows[0]) code = next;
+        } catch (error) {
+          if (error?.code !== "23505") throw error; // unique clash with a concurrent insert: try another
+        }
+      }
+      const info = { id: row.id, location: row.location, sessionDate: isoOf(row.sessionDate), status: row.status };
+      if (code) changed.push({ ...info, code }); else failed.push(info);
+    }
+    return json(failed.length ? 500 : 200, { ok: !failed.length, mode, recoded: changed.length, changed, failed });
+  } catch (error) {
+    console.error("[multicam-recode] failed", error);
+    return json(500, { ok: false, error: error instanceof Error ? error.message : "recode failed" });
+  } finally {
+    if (client) { try { await client.end(); } catch {} }
+  }
+}
+
 // ---------- HTTP route: POST /multicam ----------
 
 export const HOST_OPS = [

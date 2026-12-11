@@ -10,7 +10,7 @@ import {runBackfillProductLinks} from "./product-links-backfill.mjs";
 import {runSharedStockGraphicsSetup,runSharedStockGraphicsTagging,LIBRARY_GRAPHICS_ROOT,LIBRARY_VIDEO_ROOTS} from "./shared-stock-graphics.mjs";
 import {runDocumentAssetKindSetup} from "./document-asset-kind.mjs";
 import {createBrand, retireBrand} from "./brand-create.mjs";
-import {runMultiCamSetup, handleMultiCam} from "./multicam.mjs";
+import {runMultiCamSetup, runMultiCamRecode, handleMultiCam} from "./multicam.mjs";
 import {runLinkTrackingSetup, handleLinks} from "./link-tracking.mjs";
 import { runPerformance } from "./performance.mjs";
 import { runSetTimeTests } from "./time-tests.mjs";
@@ -1694,6 +1694,7 @@ export const handler = async (event = {}) => {
   if (event.action === "performance-20261108" && !event.requestContext && !event.rawPath && !event.path) return runPerformance(event, connectDatabase, json);
   if (event.action === "record-post-metrics-20261107" && !event.requestContext && !event.rawPath && !event.path) return runRecordPostMetrics(event, connectDatabase, json);
   if(event.action === "setup-multicam-tables-20261101" && !event.requestContext && !event.rawPath && !event.path) return runMultiCamSetup(event,connectDatabase,json);
+  if(event.action === "recode-multicam-sessions-20261211" && !event.requestContext && !event.rawPath && !event.path) return runMultiCamRecode(event,connectDatabase,json);
   const requestPath =
     event?.rawPath ||
     event?.requestContext?.http?.path ||
