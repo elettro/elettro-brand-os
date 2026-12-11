@@ -18,7 +18,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import {
   S3Client, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand,
-  AbortMultipartUploadCommand, HeadObjectCommand, GetObjectCommand, PutObjectCommand
+  AbortMultipartUploadCommand, HeadObjectCommand, GetObjectCommand, PutObjectCommand, DeleteObjectCommand
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
@@ -312,7 +312,7 @@ export async function runMultiCamSetup(event, connectDatabase, json) {
 
 export const HOST_OPS = [
   "create-session", "list-sessions", "get-session", "add-song", "end-session", "reopen-session", "request-make", "clip-download",
-  "set-public", "start-song", "stop-song", "hide-clip", "block-user", "unblock-user"
+  "set-public", "start-song", "stop-song", "hide-clip", "block-user", "unblock-user", "delete-clip"
 ];
 export const BAND_OPS = ["join", "band-add-song", "start-upload", "complete-upload", "abort-upload"];
 export const APP_OPS = [
@@ -381,7 +381,7 @@ async function sessionDetail(client, session, brand, now = new Date()) {
   const songs = (await client.query(`SELECT * FROM "MultiCamSong" WHERE "sessionId"=$1 ORDER BY "position","createdAt"`, [session.id])).rows;
   const clips = (await client.query(
     `SELECT "id","songId","contributor","angle","kind","filename","sizeBytes","status","createdAt","completedAt","appUser","source","hidden","recordedLive"
-     FROM "MultiCamClip" WHERE "sessionId"=$1 AND "status"<>'aborted' ORDER BY "createdAt"`,
+     FROM "MultiCamClip" WHERE "sessionId"=$1 AND "status" NOT IN ('aborted','deleted') ORDER BY "createdAt"`,
     [session.id]
   )).rows;
   const appUsers = [...new Set(clips.map((c) => c.appUser).filter(Boolean))];
@@ -528,6 +528,20 @@ async function hostOp(op, body, client, ctx) {
     return sessionDetail(client, session, brand, ctx.now());
   }
 
+  // Delete (Dean 2026-12-11): the clip leaves every list for good (host, band page, the filmer's "my clips") and its file
+  // is removed from S3. Hide only keeps a clip out of the edit. The row stays as status 'deleted' for the record; if the
+  // role is not allowed s3:DeleteObject the file stays and the delete still counts (logged).
+  if (op === "delete-clip") {
+    const clip = (await client.query(`SELECT * FROM "MultiCamClip" WHERE "id"=$1 AND "sessionId"=$2 AND "status"<>'deleted'`, [String(body.clipId || ""), session.id])).rows[0];
+    if (!clip) throw new Bad(404, "Clip not found");
+    await client.query(`UPDATE "MultiCamClip" SET "status"='deleted' WHERE "id"=$1`, [clip.id]);
+    if (clip.bucket && clip.s3Key) {
+      try { await ctx.s3.send(new DeleteObjectCommand({ Bucket: clip.bucket, Key: clip.s3Key })); }
+      catch (error) { console.error("MultiCam clip file delete failed", error?.name || "Error", clip.id); }
+    }
+    return sessionDetail(client, session, brand, ctx.now());
+  }
+
   if (op === "block-user" || op === "unblock-user") {
     const clip = (await client.query(`SELECT * FROM "MultiCamClip" WHERE "id"=$1 AND "sessionId"=$2`, [String(body.clipId || ""), session.id])).rows[0];
     if (!clip) throw new Bad(404, "Clip not found");
@@ -571,7 +585,7 @@ async function openSessionByCode(client, code, now) {
 async function bandSummary(client, session) {
   const songs = (await client.query(`SELECT "id","title","slug" FROM "MultiCamSong" WHERE "sessionId"=$1 ORDER BY "position","createdAt"`, [session.id])).rows;
   const clips = (await client.query(
-    `SELECT "songId","contributor","angle","status" FROM "MultiCamClip" WHERE "sessionId"=$1 AND "status"<>'aborted'`, [session.id]
+    `SELECT "songId","contributor","angle","status" FROM "MultiCamClip" WHERE "sessionId"=$1 AND "status" NOT IN ('aborted','deleted')`, [session.id]
   )).rows;
   return {
     session: { brandName: session.brandName, title: session.title, location: session.location, sessionDate: session.sessionDate, expiresAt: session.expiresAt },
@@ -732,7 +746,7 @@ async function appOp(op, body, client, ctx) {
     const rows = (await client.query(
       `SELECT c."id",c."angle",c."status",c."sizeBytes",c."createdAt",c."recordedLive",g."title" AS "songTitle"
        FROM "MultiCamClip" c JOIN "MultiCamSong" g ON g."id"=c."songId"
-       WHERE c."sessionId"=$1 AND c."appUser"=$2 AND c."status"<>'aborted' ORDER BY c."createdAt" DESC`,
+       WHERE c."sessionId"=$1 AND c."appUser"=$2 AND c."status" NOT IN ('aborted','deleted') ORDER BY c."createdAt" DESC`,
       [session.id, appUser]
     )).rows;
     // A hidden clip still shows as sent to its owner; hiding is the host's call, not a message to the user.

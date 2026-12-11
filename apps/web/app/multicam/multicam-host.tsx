@@ -108,6 +108,11 @@ export function MultiCamHost({ brand, brandName, publicOrigin }: { brand: string
     if (r?.url) window.location.href = r.url;
   }
 
+  async function deleteClip(clipId: string, label: string) {
+    if (!window.confirm(`Delete "${label}" for good? The file is removed and can't be brought back.`)) return;
+    if (preview?.clipId === clipId) setPreview(null);
+    await op({ op: "delete-clip", clipId });
+  }
   async function togglePreview(clipId: string) {
     if (!detail) return;
     if (preview?.clipId === clipId) { setPreview(null); return; }
@@ -196,7 +201,8 @@ export function MultiCamHost({ brand, brandName, publicOrigin }: { brand: string
                         <span className="mcx-clipacts">
                           {c.status === "uploaded" && <button className="mcx-link" onClick={() => togglePreview(c.id)}>{preview?.clipId === c.id ? "Close" : "Preview"}</button>}
                           {c.status === "uploaded" ? <button className="mcx-link" onClick={() => download(c.id)}>Download</button> : <span className="mcx-mu">uploading…</span>}
-                          <button className="mcx-link" disabled={busy} onClick={() => op({ op: "hide-clip", clipId: c.id, hidden: !c.hidden })}>{c.hidden ? "Unhide" : "Hide"}</button>
+                          <button className="mcx-link" disabled={busy} title="Keep it, but leave it out of the edit" onClick={() => op({ op: "hide-clip", clipId: c.id, hidden: !c.hidden })}>{c.hidden ? "Unhide" : "Hide"}</button>
+                          <button className="mcx-link danger" disabled={busy} onClick={() => deleteClip(c.id, `${c.angle} by ${c.contributor}`)}>Delete</button>
                           {c.source === "app" && <button className="mcx-link" disabled={busy} onClick={() => op({ op: c.blocked ? "unblock-user" : "block-user", clipId: c.id })}>{c.blocked ? "Unblock" : "Block user"}</button>}
                         </span>
                         {preview?.clipId === c.id && (
@@ -299,6 +305,7 @@ const CSS = `
 .mcx-tag{margin-left:6px;font-size:11px;padding:1px 7px;border-radius:99px;background:var(--panel-soft);border:1px solid var(--line);color:var(--muted)}
 .mcx-tag.bad{color:var(--danger);border-color:var(--danger)}
 .mcx-clip.hidden{opacity:.5}
+.mcx-link.danger{color:#ff8a8a}
 .mcx-preview{grid-column:1/-1;padding:4px 0 8px}
 .mcx-preview video,.mcx-preview img{display:block;max-width:100%;max-height:60vh;border-radius:10px;background:#000}
 .mcx-clipacts{display:flex;gap:10px}

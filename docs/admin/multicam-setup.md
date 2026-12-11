@@ -44,6 +44,7 @@ the app gets an error from `app-config` and keeps "Film the show" hidden.
 - dev-api `elettro-brand-os-dev-api`: `ASSET_UPLOAD_BUCKET=elettro-brand-os-dev-assets`, no `MULTICAM_BUCKET`, 256 MB / 60 s, in the VPC.
 - Role `elettro-brand-os-dev-api-role-ddsp99yg`, inline `ElettroBrandOSDevAssetUploads`: `s3:PutObject` + `s3:GetObject` on
   `elettro-brand-os-dev-assets/*`. That covers create/upload-part/complete multipart (PutObject), HeadObject and presigned GETs.
+  **Missing `s3:DeleteObject`** (2026-12-11, host *Delete* on a clip): the clip still leaves every list, but its file stays in S3 (logged) until the permission is added on `elettro-brand-os-dev-assets/multicam/*` (root, ask Dean).
   **Missing `s3:AbortMultipartUpload`**: cancelling an upload then fails quietly (logged, the clip is still marked aborted); the lifecycle rule below cleans up.
 - Bucket CORS: `PUT GET HEAD`, `ExposeHeaders: ETag` (needed: the phone reads each part's ETag), **origins only
   `https://develop.d2k28tehm1a8zw.amplifyapp.com` and `https://dev.app.elettro.com` — not `https://os.elettro.com`.**
