@@ -1,4 +1,4 @@
-// Jump Meter lens (ar.elettro.com/offthewall/jump). Phone camera + MediaPipe pose in the browser: live height and hang
+// Jump Meter lens (jump.elettro.com). Phone camera + MediaPipe pose in the browser: live height and hang
 // time over the jumper, jump count and best, then one tap turns the best jump into a branded slow-motion clip to share.
 // The measuring is in jump-core.js. Nothing is uploaded: the camera, the pose model and the clip all stay on the phone.
 import { JumpTracker, poseFeatures, formatHeight, formatHang, clipTimings } from "./jump-core.js";
