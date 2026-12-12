@@ -1,7 +1,7 @@
 // Jump Meter lens (jump.elettro.com). Phone camera + MediaPipe pose in the browser: live height and hang
 // time over the jumper, jump count and best, then one tap turns the best jump into a branded slow-motion clip to share.
 // The measuring is in jump-core.js. Nothing is uploaded: the camera, the pose model and the clip all stay on the phone.
-import { JumpTracker, poseFeatures, formatHeight, formatHang, clipTimings } from "./jump-core.js";
+import { JumpTracker, poseFeatures, pickPose, formatHeight, formatHang, clipTimings } from "./jump-core.js";
 
 const q = new URLSearchParams(location.search);
 const BRANDS = {
@@ -32,12 +32,15 @@ $("brandName").textContent = brand.name;
 
 let landmarker = null;
 let tracker = new JumpTracker();
+if (q.has("debug")) window.__jumpTracker = () => tracker; // for tests and tuning
 let running = false;
 let fileMode = false;
 let lastTs = 0; // ms handed to MediaPipe (must only go up)
 let loopOffset = 0; // file mode: media time restarts when the video loops; keep our clock going up
 let lastMedia = 0;
 let lastSeenOk = 0;
+let lastF = null; // the jumper being measured (pickPose)
+let tagPos = null; // smoothed position of the tag over the jumper
 let flash = null;
 const debug = q.has("debug") ? document.body.appendChild(Object.assign(document.createElement("pre"), { id: "debug", style: "position:fixed;z-index:40;left:8px;bottom:90px;margin:0;font:12px monospace;background:#000a;color:#fff;padding:4px" })) : null; // { jump, until } the result tag shown after a landing
 
@@ -69,7 +72,7 @@ function capture(t, f) {
     active.frames.push({ ...rec, blob: toBlob(scratch) });
     return;
   }
-  const n = Math.ceil(PRE * 40);
+  const n = Math.ceil(PRE * 62); // enough for a 60 fps camera
   let slot = ring[ringIdx];
   if (!slot) slot = ring[ringIdx] = { canvas: document.createElement("canvas") };
   ringIdx = (ringIdx + 1) % n;
@@ -111,7 +114,7 @@ async function loadPose(say) {
         return await vision.PoseLandmarker.createFromOptions(fileset, {
           baseOptions: { modelAssetPath: model, delegate },
           runningMode: "VIDEO",
-          numPoses: 1,
+          numPoses: 3, // several jumpers in view: measure the one we were already measuring (pickPose)
           minPoseDetectionConfidence: 0.5,
           minPosePresenceConfidence: 0.5,
           minTrackingConfidence: 0.5
@@ -138,7 +141,7 @@ async function start(file) {
       say("Asking for the camera…");
       video.srcObject = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } } // more frames = finer takeoff and landing times
       });
     }
     await video.play();
@@ -164,7 +167,8 @@ function schedule() {
 }
 
 function clock(meta) {
-  if (!fileMode) return performance.now() / 1000;
+  // the frame's own capture time where the browser gives it, so the slow pose model does not shift the timing
+  if (!fileMode) return (meta && (meta.captureTime || meta.presentationTime) || performance.now()) / 1000;
   const m = meta && typeof meta.mediaTime === "number" ? meta.mediaTime : video.currentTime;
   if (m + 0.2 < lastMedia) loopOffset += lastMedia - m + 1 / 30; // looped
   lastMedia = m;
@@ -186,7 +190,11 @@ function frame(now, meta) {
   lastTs = ts;
   let res = null;
   try { res = landmarker.detectForVideo(video, ts); } catch (e) { console.warn(e); }
-  const f = poseFeatures(res && res.landmarks && res.landmarks[0], vw, vh);
+  const cands = (res && res.landmarks ? res.landmarks : []).map((lm) => poseFeatures(lm, vw, vh));
+  const pi = pickPose(cands, lastF);
+  const f = pi >= 0 ? cands[pi] : { ok: false };
+  if (f.ok) lastF = f;
+  else if (performance.now() - lastSeenOk > 3000) lastF = null; // gone for a while: take whoever shows up next
   if (f.ok) lastSeenOk = performance.now();
   $("tip").hidden = performance.now() - lastSeenOk < 1500;
 
@@ -287,7 +295,10 @@ function overlay(f, t, s, ox, oy) {
     ctx.fillRect(mx, gy - Math.min(lift, L * 0.6), 8 * dpr, Math.min(lift, L * 0.6));
     ctx.restore();
   }
-  const hx = f.ok ? X(f.headX) : view.width / 2, hy = f.ok ? Y(f.headY) - 16 * dpr : view.height * 0.3;
+  const tx = f.ok ? X(f.headX) : view.width / 2, ty = f.ok ? Y(f.headY) - 16 * dpr : view.height * 0.3;
+  // ease the tag towards the head instead of snapping each frame, so it does not shake with the pose
+  tagPos = tagPos ? { x: tagPos.x + (tx - tagPos.x) * 0.35, y: tagPos.y + (ty - tagPos.y) * 0.35 } : { x: tx, y: ty };
+  const hx = tagPos.x, hy = tagPos.y;
   if (tracker.air) {
     pill(ctx, hx, hy, [formatHang(tracker.airTime(t)), "IN THE AIR"], { size: dpr, minTop: HUD_BOTTOM * dpr });
   } else if (flash && t < flash.until) {
@@ -539,6 +550,8 @@ $("file").onchange = (e) => e.target.files && e.target.files[0] && start(e.targe
 $("save").onclick = () => makeClip();
 $("reset").onclick = () => {
   tracker.reset();
+  lastF = null;
+  tagPos = null;
   bestClip = active = null;
   flash = null;
   hud();

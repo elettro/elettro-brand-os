@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { heightFromHang, formatHeight, formatHang, poseFeatures, JumpTracker, clipTimings, lensFor } from "../apps/ar-viewer/src/lens/jump-meter/jump-core.js";
+import { heightFromHang, formatHeight, formatHang, poseFeatures, pickPose, edgeTime, JumpTracker, clipTimings, lensFor } from "../apps/ar-viewer/src/lens/jump-meter/jump-core.js";
 
 test("height comes from hang time (h = g t^2 / 8)", () => {
   assert.ok(Math.abs(heightFromHang(0.8) - 0.7848) < 1e-9);
@@ -34,47 +34,98 @@ test("poseFeatures reads the lower foot and body length, and refuses unseen feet
   assert.equal(poseFeatures([], 10, 10).ok, false);
 });
 
-// A jumper bouncing: on the bed for `contact` s, then a parabola lasting `hang` s. Body length 500 px, ground y = 900.
-function simulate(tracker, hangs, { fps = 30, contact = 0.4, lift = (h) => (9.81 * h * h / 8) / 1.0 * 500 } = {}) {
-  const events = [];
-  let t = 0;
-  const step = (footY) => {
-    const ev = tracker.update(t, { ok: true, footY, bodyLen: 500 });
-    if (ev) events.push(ev);
-    t += 1 / fps;
-  };
-  for (let i = 0; i < fps; i++) step(900); // standing
-  for (const hang of hangs) {
-    const peak = lift(hang); // px, with 1 body length = 1 m
-    const start = t;
-    while (t - start < hang) {
-      const s = (t - start) / hang;
-      step(900 - 4 * peak * s * (1 - s));
+// A jumper, body length 500 px, 1 body length = 1 m, bed at rest at y = 900. Flights are parabolas; between them the
+// feet either sink `bed` px into a trampoline bed (each half a quarter sine whose speed matches the flight speed at
+// the edge, as a real bed does) or stand on a hard floor for 0.3 s (bed = 0).
+function bounceTrack(hangs, bed) {
+  const segs = [];
+  let t = 1;
+  hangs.forEach((h, i) => {
+    segs.push({ k: "fly", s: t, d: h, h });
+    t += h;
+    const v = (9.81 * h) / 2 * 500, vn = hangs[i + 1] ? (9.81 * hangs[i + 1]) / 2 * 500 : v;
+    if (bed) { const d1 = (Math.PI / 2) * bed / v, d2 = (Math.PI / 2) * bed / vn; segs.push({ k: "bed", s: t, d1, d2 }); t += d1 + d2; }
+    else { segs.push({ k: "floor", s: t, d: 0.3 }); t += 0.3; }
+  });
+  const y = (x) => {
+    for (const g of segs) {
+      if (g.k === "fly" && x >= g.s && x < g.s + g.d) { const u = (x - g.s) / g.d; return 900 - 4 * ((9.81 * g.h * g.h) / 8) * 500 * u * (1 - u); }
+      if (g.k === "bed" && x >= g.s && x < g.s + g.d1 + g.d2) { const u = x - g.s; return u < g.d1 ? 900 + bed * Math.sin((Math.PI / 2) * u / g.d1) : 900 + bed * Math.cos((Math.PI / 2) * (u - g.d1) / g.d2); }
     }
-    const c = t;
-    while (t - c < contact) step(900 + 10); // the bed sinks a little
+    return 900;
+  };
+  return { y, end: t };
+}
+
+function simulate(tracker, hangs, { fps = 30, bed = 0, noise = 0, seed = 11 } = {}) {
+  const { y, end } = bounceTrack(hangs, bed);
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };
+  const events = [];
+  for (let t = 0; t < end + 0.8; t += 1 / fps) {
+    const ev = tracker.update(t, { ok: true, footY: y(t) + noise * 2 * rnd(), bodyLen: 500 });
+    if (ev) events.push(ev);
   }
   return events;
 }
 
-test("JumpTracker counts jumps, measures hang time and keeps the best", () => {
+const lands = (ev) => ev.filter((e) => e.type === "land").map((e) => e.jump);
+
+test("JumpTracker counts jumps, measures hang time and keeps the best (hard floor)", () => {
   const tr = new JumpTracker();
-  const ev = simulate(tr, [0.6, 0.9, 0.75]);
-  const lands = ev.filter((e) => e.type === "land").map((e) => e.jump);
-  assert.equal(lands.length, 3);
+  const hangs = [0.6, 0.9, 0.75];
+  const js = lands(simulate(tr, hangs));
+  assert.equal(js.length, 3);
   assert.equal(tr.count, 3);
-  // the feet are timed at 4% of body length, so measured hang is a little under the true one
-  for (const [j, hang] of lands.map((j, i) => [j, [0.6, 0.9, 0.75][i]])) assert.ok(j.hang < hang && j.hang > hang - 0.12, `${j.hang} vs ${hang}`);
+  js.forEach((j, i) => assert.ok(Math.abs(j.hang - hangs[i]) < hangs[i] * 0.08, `${j.hang} vs ${hangs[i]}`));
   assert.equal(tr.best.n, 2);
-  assert.deepEqual(lands.map((j) => j.best), [true, true, false]);
+  assert.deepEqual(js.map((j) => j.best), [true, true, false]);
   assert.ok(Math.abs(tr.best.height - heightFromHang(tr.best.hang)) < 1e-9);
+});
+
+test("JumpTracker keeps fast trampoline bounces apart and times them where the bed lets go", () => {
+  // the bed sinks 0.3-0.5 body lengths: the old fixed-ground tracker merged these and read hang 15-35% long
+  for (const bed of [150, 250]) {
+    const hangs = [0.5, 0.7, 0.9, 0.6, 0.8, 0.55, 0.75];
+    const js = lands(simulate(new JumpTracker(), hangs, { bed }));
+    assert.equal(js.length, hangs.length, `bed ${bed}`);
+    js.forEach((j, i) => assert.ok(Math.abs(j.hang - hangs[i]) < hangs[i] * 0.1, `bed ${bed}: ${j.hang} vs ${hangs[i]}`));
+  }
+});
+
+test("JumpTracker stays close with jittery feet (5 px) on a bed and on a floor", () => {
+  for (const bed of [150, 0]) {
+    const hangs = [0.5, 0.7, 0.9, 0.6, 0.8, 0.55, 0.75];
+    let errSum = 0, n = 0;
+    for (let k = 1; k <= 8; k++) {
+      const js = lands(simulate(new JumpTracker(), hangs, { bed, noise: 5, seed: k * 97 }));
+      assert.equal(js.length, hangs.length);
+      js.forEach((j, i) => { errSum += Math.abs(j.hang - hangs[i]) / hangs[i]; n++; });
+    }
+    assert.ok(errSum / n < 0.06, `bed ${bed}: mean error ${(100 * errSum / n).toFixed(1)}%`);
+  }
+});
+
+test("edgeTime finds the takeoff on a floor and on a bed", () => {
+  // floor: feet at 900 until t=1, then fly up at 2 m/s (1000 px/s) with gravity
+  const fl = [];
+  for (let t = 0; t < 1.3; t += 1 / 30) fl.push([t, t < 1 ? 900 : 900 - 1000 * (t - 1) + 0.5 * 4905 * (t - 1) ** 2]);
+  const e = edgeTime(fl, 20, fl.length - 2, -1, 900, 500, "auto");
+  assert.ok(e.ratio < 0.5 && Math.abs(e.t - 1) < 0.03, JSON.stringify(e));
+});
+
+test("pickPose stays on the jumper being measured, else takes the nearest person", () => {
+  const a = { ok: true, footX: 200, headY: 100, bodyLen: 300 }, b = { ok: true, footX: 700, headY: 120, bodyLen: 420 };
+  assert.equal(pickPose([a, b], null), 1); // biggest = nearest the phone
+  assert.equal(pickPose([b, a], { ok: true, footX: 210, headY: 90, bodyLen: 310 }), 1); // the one we had
+  assert.equal(pickPose([{ ok: false }, a], null), 1);
+  assert.equal(pickPose([], null), -1);
 });
 
 test("JumpTracker ignores small wobbles and cancels a jump when the pose is lost", () => {
   const tr = new JumpTracker();
   // 5% body-length wobble: never "up"
-  const ev = simulate(tr, [0.5], { lift: () => 25 });
-  assert.equal(ev.filter((e) => e.type === "land").length, 0);
+  for (let t = 0; t < 3; t += 1 / 30) assert.equal(tr.update(t, { ok: true, footY: 900 - 25 * Math.abs(Math.sin(t * 6)), bodyLen: 500 }), null);
+  assert.equal(tr.count, 0);
   const tr2 = new JumpTracker();
   let t = 0;
   for (; t < 1; t += 1 / 30) tr2.update(t, { ok: true, footY: 900, bodyLen: 500 });
