@@ -57,7 +57,7 @@ export default function Welcome() {
   return (
     <div className="pub">
       <header className="pub-top">
-        <a className="pub-brand" href="#top" aria-label="Elettro OS home"><img src="/brand/elettro-logo-white.png" alt="Elettro" width="407" height="161" /><span>OS</span></a>
+        <div className="pub-brand"><a href="https://elettro.com" aria-label="Elettro home"><img src="/brand/elettro-logo-white.png" alt="Elettro" width="407" height="161" /></a><a href="https://os.elettro.com" aria-label="Elettro OS"><span>OS</span></a></div>
         <nav className="pub-nav" aria-label="Elettro OS">
           <a href="#live-proof">Live dashboards</a>
           <a href="#platforms">Platforms</a>
