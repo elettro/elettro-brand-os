@@ -317,7 +317,7 @@ async function makeClip() {
   panel.hidden = false;
   canvas.hidden = false;
   out.hidden = true;
-  $("share").hidden = $("download").hidden = true;
+  $("photos").hidden = $("photosHint").hidden = $("share").hidden = $("download").hidden = true;
   $("clipTitle").textContent = "Making your clip…";
   try { await document.fonts.load(`900 40px "Titillium Web"`); } catch { /* fallback font */ }
 
@@ -386,13 +386,24 @@ async function makeClip() {
   const dl = $("download");
   dl.href = url;
   dl.download = file.name;
-  dl.hidden = false;
-  const shareData = { files: [file], title: "My best jump", text: `My best jump at ${titleCase(brand.name)}: ${formatHeight(jump.height, units)} (est.) and ${formatHang(jump.hang)} in the air! ${brand.hashtag}` };
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+  const caption = `My best jump at ${titleCase(brand.name)}: ${formatHeight(jump.height, units)} (est.) and ${formatHang(jump.hang)} in the air! ${brand.hashtag}`;
+  const canShareFile = !!(navigator.canShare && navigator.canShare({ files: [file] }));
+  if (canShareFile) {
+    // iOS only offers "Save Video" (camera roll) when the share holds the file alone: adding a
+    // title or text turns the sheet into a message share without it. So saving shares the bare
+    // file, and the separate Share button carries the caption.
+    $("photos").hidden = false;
+    $("photosHint").hidden = !isIOS();
+    $("photos").onclick = () => navigator.share({ files: [file] }).catch(() => {});
     $("share").hidden = false;
-    $("share").onclick = () => navigator.share(shareData).catch(() => {});
+    $("share").onclick = () => navigator.share({ files: [file], text: caption }).catch(() => {});
+  } else {
+    // No file sharing (most desktop browsers): a plain download is the only way to keep it.
+    dl.hidden = false;
   }
 }
+
+const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
 const titleCase = (s) => s.toLowerCase().replace(/\b\w/g, (m) => m.toUpperCase());
 
