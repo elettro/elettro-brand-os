@@ -1,7 +1,7 @@
 // Assembles dist/ exactly as it will sit in the bucket root:
 //   viewer/*          this app (index.html, viewer.js, logic.js, viewer.css, A-Frame fork)
 //   external/xr       8th Wall engine binary (npm @8thwall/engine-binary; face tracking files left out, AR doesn't use them)
-//   lens/*            lens pages that run without 8th Wall (Jump Meter: /lens/jump-meter/, opened from /offthewall/jump)
+//   lens/*            lens pages that run without 8th Wall (Jump Meter: /lens/jump-meter/, served at jump.elettro.com; ar.elettro.com does not link to it)
 //   external/mediapipe MediaPipe Tasks Vision (npm @mediapipe/tasks-vision) + the pose model, for the lens pages
 //   external/xrextras 8th Wall xrextras (vendored: the npm build lays its resources out differently from the one we phone-tested)
 import { cpSync, mkdirSync, rmSync, readFileSync, writeFileSync } from "node:fs";

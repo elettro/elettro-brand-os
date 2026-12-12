@@ -99,12 +99,3 @@ test("lensFor sends the lens addresses to their page and keeps the query", () =>
   assert.equal(lensFor("/lens/jump-meter/", "?units=m"), "/lens/jump-meter/index.html?units=m");
   assert.equal(lensFor("/stashbox/radio"), null);
 });
-
-test("the viewer page forwards the same lens addresses as LENSES", async () => {
-  const { readFileSync } = await import("node:fs");
-  const { LENSES } = await import("../apps/ar-viewer/src/lens/jump-meter/jump-core.js");
-  const html = readFileSync(new URL("../apps/ar-viewer/src/index.html", import.meta.url), "utf8");
-  const m = /var L=(\{[^}]*\})/.exec(html);
-  assert.ok(m, "lens map in viewer index.html");
-  assert.deepEqual(JSON.parse(m[1]), LENSES);
-});
