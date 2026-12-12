@@ -38,3 +38,13 @@ jobs:
           name: elettro-ar-viewer
           path: apps/ar-viewer/dist/viewer
           if-no-files-found: error
+
+      # Lens pages (Jump Meter) and the MediaPipe pose tracker: upload as the bucket's lens/ and external/mediapipe/ folders.
+      - name: Upload lens files
+        uses: actions/upload-artifact@v4
+        with:
+          name: elettro-ar-lens
+          path: |
+            apps/ar-viewer/dist/lens
+            apps/ar-viewer/dist/external/mediapipe
+          if-no-files-found: error

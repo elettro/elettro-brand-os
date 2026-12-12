@@ -9,6 +9,7 @@
     "serve": "node serve.mjs"
   },
   "dependencies": {
-    "@8thwall/engine-binary": "1.0.0"
+    "@8thwall/engine-binary": "1.0.0",
+    "@mediapipe/tasks-vision": "1.4.0"
   }
 }

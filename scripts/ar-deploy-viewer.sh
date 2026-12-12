@@ -10,5 +10,8 @@ aws s3 sync dist/viewer "s3://$AR_BUCKET/viewer" --cache-control "public, max-ag
 # The page itself must never be stale: it carries the version stamps for everything else.
 aws s3 cp dist/viewer/index.html "s3://$AR_BUCKET/viewer/index.html" --cache-control "no-cache" --content-type "text/html"
 aws s3 sync dist/external "s3://$AR_BUCKET/external" --cache-control "public, max-age=86400"
-aws cloudfront create-invalidation --distribution-id "$AR_DISTRIBUTION_ID" --paths "/viewer/*" >/dev/null
+# Lens pages (Jump Meter). Their index pages carry the version stamps, so they must never be stale either.
+aws s3 sync dist/lens "s3://$AR_BUCKET/lens" --cache-control "public, max-age=300"
+for f in dist/lens/*/index.html; do aws s3 cp "$f" "s3://$AR_BUCKET/${f#dist/}" --cache-control "no-cache" --content-type "text/html"; done
+aws cloudfront create-invalidation --distribution-id "$AR_DISTRIBUTION_ID" --paths "/viewer/*" "/lens/*" >/dev/null
 echo "viewer published"
