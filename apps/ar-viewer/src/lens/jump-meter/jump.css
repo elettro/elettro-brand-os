@@ -36,3 +36,4 @@ h2{font:900 26px/1.1 var(--font);margin:0}
 .clipwrap canvas,.clipwrap video{max-width:100%;max-height:100%;aspect-ratio:9/16;border-radius:16px;background:#000;box-shadow:0 10px 40px #0008}
 .clipwrap canvas{height:100%}
 .row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.hint{width:100%;text-align:center;margin:-4px 0 4px}
