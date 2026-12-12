@@ -231,14 +231,15 @@ function hud() {
 }
 
 // ---------- live overlay ----------
-function pill(c, x, y, lines, { bg = brand.navy, fg = "#fff", accent = brand.lime, size = 1 } = {}) {
+function pill(c, x, y, lines, { bg = brand.navy, fg = "#fff", accent = brand.lime, size = 1, minTop = 8 } = {}) {
   const pad = 14 * size, lh = [34 * size, 20 * size];
   c.font = `900 ${lh[0]}px ${FONT}`;
   const w0 = c.measureText(lines[0]).width;
   c.font = `700 ${lh[1]}px ${FONT}`;
   const w1 = lines[1] ? c.measureText(lines[1]).width : 0;
   const w = Math.max(w0, w1) + pad * 2, h = lh[0] + (lines[1] ? lh[1] + 4 * size : 0) + pad * 1.4;
-  const left = Math.max(8, Math.min(c.canvas.width - w - 8, x - w / 2)), top = Math.max(8, y - h);
+  // minTop keeps the tag below the stats at the top when the jumper's head goes up there
+  const left = Math.max(8, Math.min(c.canvas.width - w - 8, x - w / 2)), top = Math.max(minTop, y - h);
   c.save();
   c.globalAlpha = 0.92;
   c.fillStyle = bg;
@@ -260,6 +261,8 @@ function pill(c, x, y, lines, { bg = brand.navy, fg = "#fff", accent = brand.lim
   }
   c.restore();
 }
+
+const HUD_BOTTOM = 96; // CSS px: the Jumps / Best / Last cards end about here
 
 function overlay(f, t, s, ox, oy) {
   const dpr = view.width / innerWidth;
@@ -286,12 +289,12 @@ function overlay(f, t, s, ox, oy) {
   }
   const hx = f.ok ? X(f.headX) : view.width / 2, hy = f.ok ? Y(f.headY) - 16 * dpr : view.height * 0.3;
   if (tracker.air) {
-    pill(ctx, hx, hy, [formatHang(tracker.airTime(t)), "IN THE AIR"], { size: dpr });
+    pill(ctx, hx, hy, [formatHang(tracker.airTime(t)), "IN THE AIR"], { size: dpr, minTop: HUD_BOTTOM * dpr });
   } else if (flash && t < flash.until) {
     const j = flash.jump;
-    pill(ctx, hx, hy, [`${formatHeight(j.height, units)} · ${formatHang(j.hang)}`, j.best && tracker.count > 1 ? "NEW BEST!  est." : "est. height · hang time"], { size: dpr, accent: j.best ? brand.lime : brand.sky });
+    pill(ctx, hx, hy, [`${formatHeight(j.height, units)} · ${formatHang(j.hang)}`, j.best && tracker.count > 1 ? "NEW BEST!  est." : "est. height · hang time"], { size: dpr, accent: j.best ? brand.lime : brand.sky, minTop: HUD_BOTTOM * dpr });
   } else if (f.ok) {
-    pill(ctx, hx, hy, ["Ready", "jump!"], { size: dpr * 0.7, accent: brand.sky });
+    pill(ctx, hx, hy, ["Ready", "jump!"], { size: dpr * 0.7, accent: brand.sky, minTop: HUD_BOTTOM * dpr });
   }
 }
 
@@ -441,7 +444,7 @@ function drawClipFrame(c, fr, jump, peakLift) {
     c.fillStyle = brand.lime;
     c.fillRect(mx, gy - mh * lift, 12, mh * lift);
     c.restore();
-    if (inAir) pill(c, X(fr.f.headX), Y(fr.f.headY) - 20, [formatHang(air), "IN THE AIR"], { size: 1.3 });
+    if (inAir) pill(c, X(fr.f.headX), Y(fr.f.headY) - 20, [formatHang(air), "IN THE AIR"], { size: 1.3, minTop: 270 }); // below the stats chips
   }
   // stats chips under the title (the bottom of the frame is where the feet are)
   const chip = (x, label, value, sub) => {
