@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#192368">
+<title>Jump Meter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Titillium+Web:wght@400;700;900&display=swap">
+<link rel="stylesheet" href="/lens/jump-meter/jump.css">
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="view"></canvas>
+
+<header id="hud" class="hud" hidden>
+  <div class="stat"><span>Jumps</span><b id="count">0</b></div>
+  <div class="stat best"><span>Best</span><b id="best">–</b><i id="bestAir"></i></div>
+  <div class="stat"><span>Last</span><b id="last">–</b><i id="lastAir"></i></div>
+</header>
+<p id="tip" class="tip" hidden>Stand back so the jumper's whole body, feet included, is in the frame. Hold the phone still.</p>
+
+<footer id="bar" class="bar" hidden>
+  <button id="save" class="primary" disabled>Save my best jump</button>
+  <button id="reset" class="ghost" aria-label="Start over">Reset</button>
+</footer>
+
+
+<main id="splash" class="panel">
+  <div class="topbar"></div>
+  <div id="brandName" class="brandname">OFF THE WALL</div>
+  <h1>Jump Meter</h1>
+  <p class="lead">Point your phone at a jumper. See how high and how long they fly, live, then save the best jump as a slow-motion clip to share.</p>
+  <button id="start" class="primary">Start the camera</button>
+  <p id="msg" class="msg" role="status"></p>
+  <p class="note">Height and hang time are estimates from the phone's camera. Video stays on your phone until you share it.</p>
+  <label class="file">Or try it with a saved video <input id="file" type="file" accept="video/*"></label>
+</main>
+
+<section id="clip" class="panel clip" hidden>
+  <h2 id="clipTitle">Making your clip…</h2>
+  <div class="clipwrap"><canvas id="clipCanvas" width="720" height="1280"></canvas><video id="clipVideo" playsinline loop muted hidden></video></div>
+  <div class="row">
+    <button id="share" class="primary" hidden>Share</button>
+    <a id="download" class="ghost" hidden download>Save video</a>
+    <button id="back" class="ghost">Back to the camera</button>
+  </div>
+</section>
+
+<script type="module" src="/lens/jump-meter/jump.js"></script>
+</body>
+</html>
