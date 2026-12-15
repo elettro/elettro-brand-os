@@ -9,7 +9,7 @@ the Lambdas' Dropbox root lists and metrics exclusions still name it, harmlessly
     Dropbox library → ingest + metadata → approval → Content Pool → planner → platform treatment
       → scheduled publish → PublicationLedger → analytics
 
-State as of 2026-11-15: code re-audited that day against the merged PRs (through #432); AWS facts last checked 2026-10-29 (read-only) and 2026-10-31. Everything below
+State as of 2026-12-15: code re-audited that day against the merged PRs (through #497); AWS facts last checked 2026-10-29 (read-only) and 2026-10-31. Everything below
 that can drift (status, Lambda list, schedules) is marked **verify**: re-check it against the code or AWS before relying on it.
 See section 7 for how this file is kept current.
 
@@ -48,12 +48,12 @@ EventBridge, every 15 min ──> platform worker Lambda ──> network API
   Pages: `/connections` (connect, test and Disconnect each network), `/planner`, `/review` (approve weeks, posts-per-day, reset,
   reschedule, edit title, carousel settings), `/calendar` (one brand, one month: published posts from `PublicationLedger` plus approved and
   paused posts; Pause/Resume, Edit, Swap = a brand-new post for that slot via `replan-slot`, Remove; backend `calendar.mjs`), `/holidays/<key>` (owner only; a Holidays link in the left rail under Publishing (between Review and Calendar) opening `/holidays`, a page of holiday cards; Halloween first (3 drafts per brand) and Christmas / Weihnachten (4 German drafts, SolarMeister and Neckermann Strom only, on Dec 24, pictures `<brand>_xmas_<n>_4x5.jpg` from `brands/<brand>/shared/image/holidays/christmas/4x5/`; 2026-11-04, not deployed yet, web typecheck not run locally); drafts from `holidays.mjs`, stored in `Brand.settings.holidays.<key>.drafts`; Approve creates one `approved` `ScheduledPost` per connected Instagram/Facebook/Threads/Bluesky/Mastodon account on the holiday date; pictures are the brand's own assets named `<brand>_halloween_<n>_4x5.jpg`, so a draft cannot be approved until its picture is registered), `/assets…`, `/content-pool`, `/decision-brain`, `/ai-gateway`,
-  `/ar/**` (AR console), `/epe-upload`, `/link-in-bio` (PRs #441, #442, 2026-11-19; Link In Bio editor, one brand at a time, in the left rail; the public page is `/bio`, rewritten by `middleware.ts` to `/link-bio`), plus dashboard stats.
+  `/ar/**` (AR console), `/epe-upload`, `/admin/estimate-builder` (PR #490, 2026-12-11; owner only, Elettro brand only: any other `?brand=` is redirected to `elettro`; a standalone pricing/estimate page shown in a frame, no data or API behind it), `/link-in-bio` (PRs #441, #442, 2026-11-19; Link In Bio editor, one brand at a time, in the left rail; the public page is `/bio`, rewritten by `middleware.ts` to `/link-bio`), plus dashboard stats.
   **Who sees what:** Cognito owns the accounts. A user in the `owner` group (or the owner email) sees every brand; anyone else sees only
   brands whose `brand-<id>` Cognito group they belong to (`apps/web/lib/brand-access.ts`, PR #181). Client accounts get Assets (view),
   Content Pool, Connections, Review and Calendar for their own brands only. It reaches the API through `apps/web/lib/dev-api.ts`
   (`BRAND_OS_API_BASE_URL`). Amplify build config lives in the Amplify console, not the repo.
-- **dev-api Lambda** `services/dev-api-lambda` (a ~2.0k-line `index.mjs` plus about 59 modules): `planner-v2*.mjs` (plan a week),
+- **dev-api Lambda** `services/dev-api-lambda` (a ~2.0k-line `index.mjs` plus about 62 modules): `planner-v2*.mjs` (plan a week),
   `planner-ops.mjs` (claim-due-posts / finish-post / planner-tick), `planner-review.mjs`, `publishing-formats.mjs`
   (**source of truth** for which network/placement is live), `*-connect.mjs` (OAuth connect per network),
   `copywriter.mjs` / `curator.mjs` / `intelligence.mjs` (AI picks and copy), `connection-status.mjs` (feeds the
@@ -205,8 +205,8 @@ Amplify auto-builds the web app from `develop`. After a merge, do the PR's "AWS 
 ## 5. Running and testing
 
 - Tests are plain Node: `node --test tests/<file>` (CI runs an explicit list in `.github/workflows/ci.yml`; add yours there).
-  As of 2026-12-01 eight test files are **not** in that list, so CI never runs them: `ai-mcp-dropbox-identity`, `ai-mcp-file-hosts`,
-  `asset-feed`, `dropbox-credentials`, `library-publications`, `list-social-accounts`, `meta-connect`, `post-race`. Run them by hand until they are wired in.
+  As of 2026-12-15 nine test files are **not** in that list, so CI never runs them: `ai-mcp-dropbox-identity`, `ai-mcp-file-hosts`,
+  `asset-feed`, `dropbox-credentials`, `library-publications`, `list-social-accounts`, `meta-connect`, `post-race`, `spotlights`. Run them by hand until they are wired in.
   The Python patch-safety test: `python3 -m unittest discover -s tests -p "test_lambda_patch.py"`.
 - Local web dev: `npm install` then `npm run dev` (workspace `@elettro/web`). It talks to the live DEV API by default.
 - There is no local DB or local Lambda harness. Planner changes can be exercised with
@@ -242,7 +242,7 @@ something here that's wrong, fix it, or tell Dean if you can't verify the fix.
 - **At the end of any session that touched AWS, a network's status, brands, routes or deploy steps**, re-read the matching section here and fix it
   before finishing, even if the PR did not need it.
 - When a fact here is found wrong, fix it immediately and note the date. When it cannot be checked, say "not verified" instead of leaving it.
-- Do a full audit (code, AWS read-only, merged PRs since the last audit) at least every two weeks. **Last full audit: 2026-12-01** (code, workflows, tests, brands, pages, publishing formats, bug records and docs re-checked against merged PRs through #446; AWS-only facts were not re-verified this run (no AWS access) and still carry their earlier dates). Also noted from the PRs since 2026-11-15: YouTube Shorts and long-form formats now require `kinds: ["video"]` (#439); the dropbox identity migration `20261123_dropbox_identity` and atomic registration of existing Dropbox assets (#444) were not checked against the live database; the TheraSbox planner seed lives in `intelligence/brands/therasbox/planner.json` (#445, #446).
+- Do a full audit (code, AWS read-only, merged PRs since the last audit) at least every two weeks. **Last full audit: 2026-12-15** (code, workflows, tests, brands, pages, publishing formats, bug records and docs re-checked against the 51 commits merged to `develop` since 2026-12-01, through #497; AWS-only facts were not re-verified this run (no AWS access) and still carry their earlier dates, including the Fine Tuning, MultiCam 6-digit code, intake and Jump Meter (`jump.elettro.com`) AWS states). Drift fixed this run: module count 59 → 62, `spotlights` test missing from CI, `/admin/estimate-builder` page added. The 2026-12-01 note on #439, `20261123_dropbox_identity`, #444 and the TheraSbox planner seed (#445, #446) still stands.
   `gh pr list -R elettro/elettro-brand-os --state merged --search "merged:>=<last audit date>"` lists what changed.
 - Procedures belong in `docs/admin/`, bug history in `docs/bug-fix/`; this file stays the map.
 
