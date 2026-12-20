@@ -19,6 +19,7 @@ const DROPBOX_BRAND_ROOTS = [
   ["pianomusicsoothing", "/1---elettro-brand-os/brands/pianomusicsoothing"],
   ["deanpalermo", "/1---elettro-brand-os/brands/deanpalermo"],
   ["rompe", "/1---elettro-brand-os/brands/rompe"],
+  ["silverback-music", "/1---elettro-brand-os/brands/silverback-music"],
   ["reggaeland", "/1---elettro-brand-os/brands/reggaeland"],
   ["google-review", "/1---elettro-brand-os/brands/google-review"],
   ["elettro", "/1---elettro-brand-os/brands/elettro"]

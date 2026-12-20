@@ -8,6 +8,7 @@ export const brandConfigs = [
   { id: "pianomusicsoothing", name: "Piano Music Soothing", timezone: "America/New_York", dropboxRoot: "/1---elettro-brand-os/brands/pianomusicsoothing" },
   { id: "deanpalermo", name: "Dean Palermo", timezone: "America/New_York", dropboxRoot: "/1---elettro-brand-os/brands/deanpalermo" },
   { id: "rompe", name: "Rompe", timezone: "America/New_York", dropboxRoot: "/1---elettro-brand-os/brands/rompe" },
+  { id: "silverback-music", name: "Silverback Music", timezone: "America/New_York", dropboxRoot: "/1---elettro-brand-os/brands/silverback-music" },
   { id: "reggaeland", name: "Reggae.Land", timezone: "America/New_York", dropboxRoot: "/1---elettro-brand-os/brands/reggaeland" }
 ] as const;
 

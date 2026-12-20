@@ -272,6 +272,7 @@ CROSS JOIN (VALUES
   ('Piano Music Soothing','pianomusicsoothing','America/New_York'),
   ('Dean Palermo','deanpalermo','America/New_York'),
   ('Rompe','rompe','America/New_York'),
+  ('Silverback Music','silverback-music','America/New_York'),
   ('Reggae.Land','reggaeland','America/New_York'),
   ('Google Review','google-review','America/New_York')
 ) AS v(name,slug,timezone)
