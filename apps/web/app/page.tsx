@@ -1,3 +1,4 @@
+import { brandConfigs } from "@/lib/brand-config";
 import { session } from "@/lib/cognito-auth";
 import { canAccessBrand } from "@/lib/brand-access";
 import { redirect } from "next/navigation";
@@ -32,11 +33,37 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const who = await session();
   if (!who) redirect("/welcome");
   const requested = (await searchParams).brand;
-  // The all-brands view adds up every brand, so a restricted user is always pinned to one of theirs.
-  if (!who.owner && !canAccessBrand(who, requested || "")) redirect("/?brand=" + encodeURIComponent(who.brands[0]));
   const scope = requested || "all";
+  const choices = brandConfigs.filter(b => canAccessBrand(who, b.id)).map(b => ({ slug: b.id, name: b.name }));
+  if (scope !== "all" && !choices.some(b => b.slug === scope)) redirect("/");
+  if (!who.owner && scope === "all") {
+    const rows = await Promise.all(choices.map(async b => {
+      try {
+        const data = await plannerCall<DashboardStats>({ action: "stats", brandSlug: b.slug });
+        if (data.ok && data.scope === b.slug && data.brands.some(item => item.slug === b.slug)) return data;
+      } catch { /* Show the unavailable brand without substituting another brand. */ }
+      return null;
+    }));
+    const complete = rows.length > 0 && rows.every(Boolean);
+    return <main className="main">
+      <div className="topbar"><h1>All brands</h1><StatsBrandSelect brands={choices} value="all" /></div>
+      {complete && <section className="card macro" aria-label="Totals across your brands">
+        <div className="macro-grid">{MACRO.map(([key, label, tone]) =>
+          <Cell key={key} label={label} tone={tone} value={rows.reduce((n, row) => n + (row ? sum(row, key) : 0), 0)} />)}</div>
+      </section>}
+      {choices.map((b, i) => {
+        const row = rows[i];
+        return <section key={b.slug} className="card net">
+          <h2><a href={"/?brand=" + b.slug}>{b.name}</a></h2>
+          {row ? <div className="net-totals">{MACRO.map(([key, label, tone]) =>
+            <Cell key={key} label={label} tone={tone} value={sum(row, key)} />)}</div> : <p>Stats unavailable</p>}
+        </section>;
+      })}
+    </main>;
+  }
   const stats = await plannerCall<DashboardStats>({ action: "stats", brandSlug: scope });
 
+  if (stats.ok && stats.scope !== scope) return <main className="main">Stats unavailable</main>;
   return (
     <main className="main">
       <div className="topbar">
@@ -44,7 +71,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <div className="eyebrow">Publishing · Dashboard</div>
           <h1>{stats.ok ? (scope === "all" ? "All brands" : stats.brands.find((b) => b.slug === scope)?.name ?? scope) : "Dashboard"}</h1>
         </div>
-        {stats.ok && <StatsBrandSelect brands={stats.brands.filter((b) => canAccessBrand(who, b.slug))} value={scope} allowAll={who.owner} />}
+        {stats.ok && <StatsBrandSelect brands={choices} value={scope} />}
       </div>
 
       {!stats.ok ? (

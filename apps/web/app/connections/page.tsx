@@ -118,6 +118,9 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
   return <main className="main">
     <div className="eyebrow">Publishing · Social connections</div>
     <h1>Connections</h1>
+    {picked && ![brands, linkedinBrands, metaBrands, threadsBrands, gbpBrands, blueskyBrands, tiktokBrands,
+      pinterestBrands, mastodonBrands, substackBrands, snapchatBrands, xBrands, redditBrands].some(list => list.length) &&
+      <p className="card">No social networks are configured for {brandConfigs.find(b => b.id === picked)?.name} yet.</p>}
     <p className="muted">Connect each brand&apos;s accounts to Elettro OS. Google asks which YouTube channel to use; pick the one that belongs to the brand. LinkedIn logins last 60 days, so each one counts down to its reconnect date.</p>
     {connected && <p className="card" style={{ marginTop: 16 }}>Connected <b>{connected}</b>{brandName ? <> to {brandName}</> : null}.</p>}
     {disconnected && <p className="card" style={{ marginTop: 16 }}>Disconnected <b>{disconnected}</b>{brandName ? <> from {brandName}</> : null}. Elettro OS will not post to it, and posts already approved for it are back to planned. To also remove its permission, use the account&apos;s own security settings (for Google, myaccount.google.com/permissions).</p>}

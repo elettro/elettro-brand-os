@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { session, allowedOrigin } from "@/lib/cognito-auth";
 import { canAccessBrand } from "@/lib/brand-access";
-import { REVIEW_BRANDS, HOLIDAY_BRANDS, SPOTLIGHT_BRANDS, reviewCall } from "@/lib/planner-review";
+import { SPOTLIGHTS, HOLIDAY_ONLY_BRANDS, HOLIDAYS, REVIEW_BRANDS, HOLIDAY_BRANDS, SPOTLIGHT_BRANDS, reviewCall } from "@/lib/planner-review";
 export const runtime = "nodejs";
 
 // "asset" and "record-publication" stay server-only (test-post route), so the browser cannot forge the publication log.
@@ -16,8 +16,16 @@ export async function POST(request: NextRequest) {
   if (!body || !(REVIEW_BRANDS.includes(String(body.brand)) || (String(body.action).startsWith("holiday-") && HOLIDAY_BRANDS.includes(String(body.brand))) || (String(body.action).startsWith("spotlight-") && SPOTLIGHT_BRANDS.includes(String(body.brand)))) || !ACTIONS.includes(String(body.action))) {
     return NextResponse.json({ ok: false, error: "Unknown brand or action" }, { status: 400 });
   }
-  // Spotlights are owner only, like the page.
-  if (String(body.action).startsWith("spotlight-") && !who.owner) return NextResponse.json({ ok: false, error: "Owner only" }, { status: 403 });
+  if (typeof body.brand !== "string" || typeof body.action !== "string")
+    return NextResponse.json({ ok: false }, { status: 400 });
+  if (body.action.startsWith("spotlight-") || body.action.startsWith("holiday-")) {
+    const id = body.brand;
+    const supported = body.action.startsWith("spotlight-")
+      ? SPOTLIGHTS.some(s => s.key === body.key && s.brands.includes(id))
+      : HOLIDAYS.some(h => h.key === body.key && (HOLIDAY_ONLY_BRANDS[h.key] ?? HOLIDAY_BRANDS).includes(id));
+    if ((!who.owner && !who.delegated) || !supported)
+      return NextResponse.json({ ok: false, error: "No access to this campaign" }, { status: 403 });
+  }
   if (!canAccessBrand(who, String(body.brand))) return NextResponse.json({ ok: false, error: "No access to this brand" }, { status: 403 });
   try {
     const { status, data } = await reviewCall(body);

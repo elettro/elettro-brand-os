@@ -1,5 +1,7 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
+import { brandConfigs } from "@/lib/brand-config";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { daysLeft, expiryLevel } from "@/lib/token-expiry";
@@ -21,17 +23,20 @@ export function ReconnectBanner() {
         .map((p) => ({ network: NETWORK[p.destination] || p.destination, brand: b.name, expiresAt: p.tokenExpiresAt as string })))))
       .catch(() => setDue([]));
   }, []);
-  if (!due.length) return null;
+  const selected = useSearchParams().get("brand");
+  const name = brandConfigs.find(b => b.id === selected)?.name;
+  const visible = selected && selected !== "all" ? due.filter(d => d.brand === name) : due;
+  if (!visible.length) return null;
   return (
     <div className="reconnect-banner" role="status">
-      {due.map((d) => {
+      {visible.map((d) => {
         const level = expiryLevel(d.expiresAt);
         const days = daysLeft(d.expiresAt);
         return (
           <div key={d.network + d.brand} className={`reconnect-banner-row countdown-${level}`}>
             <b>{d.network} ({d.brand})</b>{" "}
             {level === "expired" ? "login has expired; posting is paused." : `login expires in ${days} day${days === 1 ? "" : "s"}.`}{" "}
-            <Link href="/connections">Reconnect</Link>
+            <Link href={selected ? "/connections?brand=" + encodeURIComponent(selected) : "/connections"}>Reconnect</Link>
           </div>
         );
       })}

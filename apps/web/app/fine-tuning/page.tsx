@@ -17,6 +17,8 @@ export default async function FineTuningPage({ searchParams }: { searchParams: P
   if (!who) redirect("/api/auth/login");
   const brands = brandConfigs.filter((b) => FINE_TUNING_BRANDS.includes(b.id) && (who.owner || who.brands.includes(b.id))).map((b) => ({ id: b.id as string, name: b.name as string }));
   const requested = (await searchParams).brand;
+  if (requested && requested !== "all" && !brands.map(b => b.id).includes(requested))
+    return <main className="main"><h1>Fine Tuning</h1><p className="card">This feature is unavailable for the selected brand.</p></main>;
   const brand = brands.find((b) => b.id === requested) ?? brands.find((b) => b.id === "stashbox") ?? brands[0];
 
   const header = <>
