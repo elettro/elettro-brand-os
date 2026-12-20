@@ -1,3 +1,4 @@
+import { connectionsReadOnly } from "@/lib/connection-permissions";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { SSMClient, GetParameterCommand } from "@aws-sdk/client-ssm";
@@ -72,3 +73,8 @@ export async function authenticatedFor(brand: string): Promise<boolean> {
 }
 export const AUTH_COOKIE = PREFIX + "session";
 export const STATE_COOKIE = PREFIX + "state";
+
+export async function canManageConnections(brand: string): Promise<boolean> {
+  const who = await session();
+  return !!who && canAccessBrand(who, brand) && !connectionsReadOnly(who.email, brand);
+}

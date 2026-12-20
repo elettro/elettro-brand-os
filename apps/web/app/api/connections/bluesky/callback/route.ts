@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { DEV_ORIGIN, authenticatedFor, serverSetting } from "@/lib/cognito-auth";
+import { DEV_ORIGIN, canManageConnections, serverSetting } from "@/lib/cognito-auth";
 import { BLUESKY_BRANDS, BLUESKY_STATE_COOKIE, blueskyClient, decryptState } from "@/lib/bluesky-connect";
 import type { NodeSavedState } from "@atproto/oauth-client-node";
 export const runtime = "nodejs";
@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
   try { saved = JSON.parse(sealed || "{}"); } catch { /* treated as an expired link below */ }
   const brand = saved.brand || "";
   if (!BLUESKY_BRANDS.includes(brand) || !saved.states?.length) return done({ error: "The connect link expired; try again" });
-  if (!(await authenticatedFor(brand))) return done({ error: "Log in to Elettro OS first" });
+  if (!(await canManageConnections(brand))) return done({ error: "Log in to Elettro OS first" });
   const denied = request.nextUrl.searchParams.get("error");
   if (denied) return done({ brand, error: denied === "access_denied" ? "Bluesky access was not granted" : denied });
   try {

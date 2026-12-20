@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createHash, randomBytes } from "node:crypto";
-import { DEV_ORIGIN, authenticatedFor, challenge, cookieSettings, seal } from "@/lib/cognito-auth";
+import { DEV_ORIGIN, canManageConnections, challenge, cookieSettings, seal } from "@/lib/cognito-auth";
 import { X_BRANDS, X_CALLBACK, X_SCOPES, X_STATE_COOKIE, xApp } from "@/lib/x-connect";
 export const runtime = "nodejs";
 export async function GET(request: NextRequest) {
   const brand = request.nextUrl.searchParams.get("brand") || "";
   if (!X_BRANDS.includes(brand)) return NextResponse.json({ error: "Unknown brand" }, { status: 400 });
-  if (!(await authenticatedFor(brand))) return NextResponse.redirect(new URL("/api/auth/login", request.url));
+  if (!(await canManageConnections(brand))) return NextResponse.redirect(new URL("/api/auth/login", request.url));
   try {
     const app = await xApp();
     const state = challenge();

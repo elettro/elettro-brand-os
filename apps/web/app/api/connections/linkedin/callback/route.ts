@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
-import { DEV_ORIGIN, authenticatedFor, cookieSettings, seal, serverSetting, unseal } from "@/lib/cognito-auth";
+import { DEV_ORIGIN, canManageConnections, cookieSettings, seal, serverSetting, unseal } from "@/lib/cognito-auth";
 import { LINKEDIN_CALLBACK, LINKEDIN_PAGE_BRANDS, LINKEDIN_PICK_COOKIE, LINKEDIN_STATE_COOKIE } from "@/lib/linkedin-connect";
 import { adminPages, completePageConnect, pagesTokenFor } from "@/lib/linkedin-pages";
 export const runtime = "nodejs";
@@ -69,7 +69,7 @@ async function connectPage(brand: string, code: string) {
 export async function GET(request: NextRequest) {
   const sealed = await unseal(request.cookies.get(LINKEDIN_STATE_COOKIE)?.value);
   const [state, brand, kind] = (sealed || "").split("|");
-  if (!(await authenticatedFor(brand || ""))) return done({ error: "Log in to Elettro OS first" });
+  if (!(await canManageConnections(brand || ""))) return done({ error: "Log in to Elettro OS first" });
   if (!state || state !== request.nextUrl.searchParams.get("state")) return done({ error: "The connect link expired; try again" });
   const denied = request.nextUrl.searchParams.get("error");
   if (denied) return done({ brand, error: denied === "user_cancelled_authorize" || denied === "user_cancelled_login" ? "LinkedIn access was not granted" : denied });

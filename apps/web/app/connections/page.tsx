@@ -1,3 +1,4 @@
+import { connectionsReadOnly } from "@/lib/connection-permissions";
 import { session } from "@/lib/cognito-auth";
 import { visibleBrands } from "@/lib/brand-access";
 import { brandConfigs } from "@/lib/brand-config";
@@ -54,11 +55,13 @@ async function connectionStatus(): Promise<Record<string, Record<string, Linked>
 
 export default async function ConnectionsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   // Owner or a brand-scoped user: the page below only lists the brands this session may see.
-  if (!(await session())) redirect("/api/auth/login");
+  const who = await session();
+  if (!who) redirect("/api/auth/login");
   const [{ brand, connected, disconnected, error, network, expires, posted, at }, status] = await Promise.all([searchParams, connectionStatus()]);
   // The header dropdown drives ?brand=: one brand shows only its connections, "All brands" (no param) shows every brand this user may see.
-  const accessible: string[] = visibleBrands(await session(), brandConfigs).map((b) => b.id);
+  const accessible: string[] = visibleBrands(who, brandConfigs).map((b) => b.id);
   const picked = brand && accessible.includes(brand) ? brand : null;
+  const locked = (id: string) => connectionsReadOnly(who.email, id);
   const inView = (id: string) => accessible.includes(id) && (!picked || id === picked);
   const brandName = brandConfigs.find((b) => b.id === brand)?.name || "";
   const brands = brandConfigs.filter((b) => YOUTUBE_BRANDS.includes(b.id) && inView(b.id));
@@ -116,8 +119,12 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
     for (const feed of feeds[network || ""] || []) delete feed[brand];
   }
   return <main className="main">
+    <style>{`article[data-view-only] :is(button, a, input, textarea, select, .status-chip) { opacity: .62; pointer-events: none; }`}</style>
     <div className="eyebrow">Publishing · Social connections</div>
     <h1>Connections</h1>
+    {inView("stashbox") && locked("stashbox") && <p className="card" role="status">
+      <strong>Stashbox · View only</strong> Connection controls are disabled.
+    </p>
     {picked && ![brands, linkedinBrands, metaBrands, threadsBrands, gbpBrands, blueskyBrands, tiktokBrands,
       pinterestBrands, mastodonBrands, substackBrands, snapchatBrands, xBrands, redditBrands].some(list => list.length) &&
       <p className="card">No social networks are configured for {brandConfigs.find(b => b.id === picked)?.name} yet.</p>}
@@ -130,7 +137,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
       {brands.map((b) => {
         const handle = youtube[b.id]?.handle;
         return (
-          <article className="card" key={b.id}>
+          <article className="card" key={b.id} inert={locked(b.id)} data-view-only={locked(b.id) || undefined}>
             <div className="eyebrow">YouTube</div>
             <h2>{b.name}</h2>
             <p className="muted" style={{ margin: "0 0 12px" }}>
@@ -152,7 +159,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
       {gbpBrands.map((b) => {
         const profile = gmb[b.id]?.handle;
         return (
-          <article className="card" key={b.id}>
+          <article className="card" key={b.id} inert={locked(b.id)} data-view-only={locked(b.id) || undefined}>
             <div className="eyebrow">Google Business Profile</div>
             <h2>{b.name}</h2>
             <p className="muted" style={{ margin: "0 0 12px" }}>
@@ -175,7 +182,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
         const page = facebook[b.id]?.handle;
         const ig = instagram[b.id]?.handle;
         return (
-          <article className="card" key={b.id}>
+          <article className="card" key={b.id} inert={locked(b.id)} data-view-only={locked(b.id) || undefined}>
             <div className="eyebrow">Meta · Facebook Page + Instagram</div>
             <h2>{b.name}</h2>
             <p className="muted" style={{ margin: "0 0 12px" }}>
@@ -198,7 +205,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
       {threadsBrands.map((b) => {
         const linked = threads[b.id];
         return (
-          <article className="card" key={b.id}>
+          <article className="card" key={b.id} inert={locked(b.id)} data-view-only={locked(b.id) || undefined}>
             <div className="eyebrow">Threads</div>
             <h2>{b.name}</h2>
             <p className="muted" style={{ margin: "0 0 12px" }}>
@@ -221,7 +228,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
       {blueskyBrands.map((b) => {
         const linked = bluesky[b.id];
         return (
-          <article className="card" key={b.id}>
+          <article className="card" key={b.id} inert={locked(b.id)} data-view-only={locked(b.id) || undefined}>
             <div className="eyebrow">Bluesky</div>
             <h2>{b.name}</h2>
             <p className="muted" style={{ margin: "0 0 12px" }}>
@@ -249,7 +256,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
         // A TikTok link always carries its reconnect date; without one the brand was disconnected.
         const linked = tiktok[b.id]?.expiresAt ? tiktok[b.id] : undefined;
         return (
-          <article className="card" key={b.id}>
+          <article className="card" key={b.id} inert={locked(b.id)} data-view-only={locked(b.id) || undefined}>
             <div className="eyebrow">TikTok</div>
             <h2>{b.name}</h2>
             <p className="muted" style={{ margin: "0 0 12px" }}>
@@ -273,7 +280,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
       {pinterestBrands.map((b) => {
         const linked = pinterest[b.id];
         return (
-          <article className="card" key={b.id}>
+          <article className="card" key={b.id} inert={locked(b.id)} data-view-only={locked(b.id) || undefined}>
             <div className="eyebrow">Pinterest</div>
             <h2>{b.name}</h2>
             <p className="muted" style={{ margin: "0 0 12px" }}>
@@ -299,7 +306,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
       {linkedinBrands.map((b) => {
         const linked = linkedin[b.id];
         return (
-          <article className="card" key={b.id} id={`li-${b.id}`} style={{ scrollMarginTop: 16 }}>
+          <article className="card" key={b.id} inert={locked(b.id)} data-view-only={locked(b.id) || undefined} id={`li-${b.id}`} style={{ scrollMarginTop: 16 }}>
             <div className="eyebrow">LinkedIn · {LINKEDIN_PAGE_BRANDS.includes(b.id) ? "company page" : "personal profile"}</div>
             <h2>{b.name}</h2>
             <p className="muted" style={{ margin: "0 0 12px" }}>
@@ -344,7 +351,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
       {snapchatBrands.map((b) => {
         const linked = snapchat[b.id];
         return (
-          <article className="card" key={b.id}>
+          <article className="card" key={b.id} inert={locked(b.id)} data-view-only={locked(b.id) || undefined}>
             <div className="eyebrow">Snapchat</div>
             <h2>{b.name}</h2>
             <p className="muted" style={{ margin: "0 0 12px" }}>
@@ -362,13 +369,13 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
     {mastodonBrands.length > 0 && <>
     <h2 id="mastodon" style={{ marginTop: 32 }}>Mastodon</h2>
     <p className="muted">Each brand posts from its own profile on mastodon.social. Sign in with the brand&apos;s profile when Mastodon asks (not your own). Tokens do not expire, so there is no reconnect countdown. Mark the profile as an automated account in its Mastodon settings.</p>
-    {network === "mastodon" && posted && <p className="card" style={{ marginTop: 16 }}>Posted to Mastodon. <a href={posted} target="_blank" rel="noreferrer">See the post</a></p>}
+    {network === "mastodon" && posted && !(inView("stashbox") && locked("stashbox") && (!brand || brand === "stashbox")) && <p className="card" style={{ marginTop: 16 }}>Posted to Mastodon. <a href={posted} target="_blank" rel="noreferrer">See the post</a></p>}
     {network === "mastodon" && error && <p className="card" style={{ marginTop: 16 }}>Mastodon: {error}</p>}
     <div className="grid" style={{ marginTop: 20 }}>
       {mastodonBrands.map((b) => {
         const linked = mastodon[b.id];
         return (
-          <article className="card" key={b.id}>
+          <article className="card" key={b.id} inert={locked(b.id)} data-view-only={locked(b.id) || undefined}>
             <div className="eyebrow">Mastodon · mastodon.social</div>
             <h2>{b.name}</h2>
             <p className="muted" style={{ margin: "0 0 12px" }}>
@@ -394,13 +401,13 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
     {substackBrands.length > 0 && <>
     <h2 id="substack" style={{ marginTop: 32 }}>Substack</h2>
     <p className="muted">Substack has no official posting API, so Elettro OS signs in with the browser session cookie of a logged-in Substack account. In Chrome, open the publication&apos;s Substack, press F12, open Application, then Cookies, and copy the value of <b>substack.sid</b>. Scheduled posts go live on the web and are never emailed to subscribers. When the cookie expires, posting stops and this page asks you to paste a fresh one.</p>
-    {network === "substack" && posted && <p className="card" style={{ marginTop: 16 }}>Posted to Substack. <a href={posted} target="_blank" rel="noreferrer">See the post</a></p>}
+    {network === "substack" && posted && !(inView("stashbox") && locked("stashbox") && (!brand || brand === "stashbox")) && <p className="card" style={{ marginTop: 16 }}>Posted to Substack. <a href={posted} target="_blank" rel="noreferrer">See the post</a></p>}
     {network === "substack" && error && <p className="card" style={{ marginTop: 16 }}>Substack: {error}</p>}
     <div className="grid" style={{ marginTop: 20 }}>
       {substackBrands.map((b) => {
         const linked = substack[b.id];
         return (
-          <article className="card" key={b.id}>
+          <article className="card" key={b.id} inert={locked(b.id)} data-view-only={locked(b.id) || undefined}>
             <div className="eyebrow">Substack</div>
             <h2>{b.name}</h2>
             <p className="muted" style={{ margin: "0 0 12px" }}>
@@ -432,13 +439,13 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
     {xBrands.length > 0 && <>
     <h2 id="x" style={{ marginTop: 32 }}>X</h2>
     <p className="muted">Each brand posts from its own X account. Sign in to X with the brand&apos;s account when X asks (not your own). Elettro OS keeps the login fresh on its own; if X ever asks you to reconnect, click Reconnect. Scheduled posts go out from the Review page once you set X posts per day; the test post below sends one right now.</p>
-    {network === "x" && posted && <p className="card" style={{ marginTop: 16 }}>Posted to X. <a href={posted} target="_blank" rel="noreferrer">See the post</a></p>}
+    {network === "x" && posted && !(inView("stashbox") && locked("stashbox") && (!brand || brand === "stashbox")) && <p className="card" style={{ marginTop: 16 }}>Posted to X. <a href={posted} target="_blank" rel="noreferrer">See the post</a></p>}
     {network === "x" && error && <p className="card" style={{ marginTop: 16 }}>X: {error}</p>}
     <div className="grid" style={{ marginTop: 20 }}>
       {xBrands.map((b) => {
         const linked = x[b.id];
         return (
-          <article className="card" key={b.id}>
+          <article className="card" key={b.id} inert={locked(b.id)} data-view-only={locked(b.id) || undefined}>
             <div className="eyebrow">X</div>
             <h2>{b.name}</h2>
             <p className="muted" style={{ margin: "0 0 12px" }}>
@@ -464,13 +471,13 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
     {redditBrands.length > 0 && <>
     <h2 id="reddit" style={{ marginTop: 32 }}>Reddit</h2>
     <p className="muted">Each brand posts from its own Reddit account. Sign in to Reddit with the brand&apos;s account when Reddit asks (not your own). Reddit needs to approve the Elettro OS app first, so Connect only works once that approval has arrived. The test post goes to the brand&apos;s own profile unless you type a subreddit you control; nothing is scheduled to Reddit yet.</p>
-    {network === "reddit" && posted && <p className="card" style={{ marginTop: 16 }}>Posted to Reddit. <a href={posted} target="_blank" rel="noreferrer">See the post</a></p>}
+    {network === "reddit" && posted && !(inView("stashbox") && locked("stashbox") && (!brand || brand === "stashbox")) && <p className="card" style={{ marginTop: 16 }}>Posted to Reddit. <a href={posted} target="_blank" rel="noreferrer">See the post</a></p>}
     {network === "reddit" && error && <p className="card" style={{ marginTop: 16 }}>Reddit: {error}</p>}
     <div className="grid" style={{ marginTop: 20 }}>
       {redditBrands.map((b) => {
         const linked = reddit[b.id];
         return (
-          <article className="card" key={b.id}>
+          <article className="card" key={b.id} inert={locked(b.id)} data-view-only={locked(b.id) || undefined}>
             <div className="eyebrow">Reddit</div>
             <h2>{b.name}</h2>
             <p className="muted" style={{ margin: "0 0 12px" }}>

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand } from "@aws-sdk/client-secrets-manager";
-import { DEV_ORIGIN, authenticatedFor, allowedOrigin } from "@/lib/cognito-auth";
+import { DEV_ORIGIN, canManageConnections, allowedOrigin } from "@/lib/cognito-auth";
 import { SUBSTACK_BODY_LIMIT, SUBSTACK_BRANDS, SUBSTACK_SECRET_PREFIX, SUBSTACK_TITLE_LIMIT, substackPublish } from "@/lib/substack-connect";
 export const runtime = "nodejs";
 
@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
   const title = String(form.get("title") || "").trim();
   const text = String(form.get("text") || "").trim();
   if (!SUBSTACK_BRANDS.includes(brand)) return done({ error: "Unknown brand" });
-  if (!(await authenticatedFor(brand))) return done({ error: "Log in to Elettro OS first" });
+  if (!(await canManageConnections(brand))) return done({ error: "Log in to Elettro OS first" });
   if (!title || title.length > SUBSTACK_TITLE_LIMIT) return done({ brand, error: `Write a title of 1 to ${SUBSTACK_TITLE_LIMIT} characters` });
   if (!text || text.length > SUBSTACK_BODY_LIMIT) return done({ brand, error: `Write 1 to ${SUBSTACK_BODY_LIMIT} characters of text` });
   try {

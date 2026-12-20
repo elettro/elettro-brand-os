@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authenticatedFor, challenge, cookieSettings, seal } from "@/lib/cognito-auth";
+import { canManageConnections, challenge, cookieSettings, seal } from "@/lib/cognito-auth";
 import { MASTODON_BRANDS, MASTODON_CALLBACK, MASTODON_SCOPES, MASTODON_STATE_COOKIE, mastodonApp } from "@/lib/mastodon-connect";
 export const runtime = "nodejs";
 export async function GET(request: NextRequest) {
   const brand = request.nextUrl.searchParams.get("brand") || "";
   if (!MASTODON_BRANDS.includes(brand)) return NextResponse.json({ error: "Unknown brand" }, { status: 400 });
-  if (!(await authenticatedFor(brand))) return NextResponse.redirect(new URL("/api/auth/login", request.url));
+  if (!(await canManageConnections(brand))) return NextResponse.redirect(new URL("/api/auth/login", request.url));
   try {
     const app = await mastodonApp();
     const state = challenge();

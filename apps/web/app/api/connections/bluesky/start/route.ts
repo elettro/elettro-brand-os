@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authenticatedFor, cookieSettings } from "@/lib/cognito-auth";
+import { canManageConnections, cookieSettings } from "@/lib/cognito-auth";
 import { BLUESKY_BRANDS, BLUESKY_ENTRYWAY, BLUESKY_STATE_COOKIE, blueskyClient, encryptState } from "@/lib/bluesky-connect";
 export const runtime = "nodejs";
 
@@ -9,7 +9,7 @@ const back = (request: NextRequest, brand: string, error: string) =>
 export async function GET(request: NextRequest) {
   const brand = request.nextUrl.searchParams.get("brand") || "";
   if (!BLUESKY_BRANDS.includes(brand)) return NextResponse.json({ error: "Unknown brand" }, { status: 400 });
-  if (!(await authenticatedFor(brand))) return NextResponse.redirect(new URL("/api/auth/login", request.url));
+  if (!(await canManageConnections(brand))) return NextResponse.redirect(new URL("/api/auth/login", request.url));
   // A handle ("stashbox.bsky.social", a custom domain) or blank. Anything else is refused before it reaches Bluesky.
   const handle = (request.nextUrl.searchParams.get("handle") || "").trim().replace(/^@/, "").toLowerCase();
   if (handle && !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(handle)) {

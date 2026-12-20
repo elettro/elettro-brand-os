@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand } from "@aws-sdk/client-secrets-manager";
-import { DEV_ORIGIN, authenticatedFor, allowedOrigin } from "@/lib/cognito-auth";
+import { DEV_ORIGIN, canManageConnections, allowedOrigin } from "@/lib/cognito-auth";
 import { REDDIT_BRANDS, REDDIT_TEXT_LIMIT, REDDIT_TITLE_LIMIT, REDDIT_TOKEN_PREFIX, REDDIT_USER_AGENT, freshRedditToken, type RedditAccountTokens } from "@/lib/reddit-connect";
 export const runtime = "nodejs";
 
@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
   const text = String(form.get("text") || "").trim();
   const target = redditTarget(String(form.get("target") || ""));
   if (!REDDIT_BRANDS.includes(brand)) return done({ error: "Unknown brand" });
-  if (!(await authenticatedFor(brand))) return done({ error: "Log in to Elettro OS first" });
+  if (!(await canManageConnections(brand))) return done({ error: "Log in to Elettro OS first" });
   if (!title || title.length > REDDIT_TITLE_LIMIT) return done({ brand, error: `Write a title of 1 to ${REDDIT_TITLE_LIMIT} characters` });
   if (text.length > REDDIT_TEXT_LIMIT) return done({ brand, error: `Keep the text under ${REDDIT_TEXT_LIMIT} characters` });
   if (target && !/^[A-Za-z0-9_-]{2,24}$/.test(target)) return done({ brand, error: "Target must be a subreddit name or u/<username>" });
