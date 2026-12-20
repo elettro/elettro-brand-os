@@ -78,3 +78,13 @@ export async function collectForVideo(item, accessToken, now = Date.now()) {
   const raw = { statistics: stats.body.items[0].statistics || null, analytics: analytics.ok ? { columnHeaders: analytics.body.columnHeaders, rows: analytics.body.rows } : { error: analytics.status, reason: String(analytics.reason || "").slice(0, 200) } };
   return item.buckets.map((ageBucket) => ({ ledgerId: item.ledgerId, ageBucket, source, metrics, raw }));
 }
+
+export async function currentViews(ids, token) {
+  if (!Array.isArray(ids) || !ids.length || ids.length > 10 ||
+      !ids.every(id => typeof id === "string" && /^[\w-]{11}$/.test(id))) throw Error("Invalid videos");
+  const response = await getJson(statisticsUrl(ids.join(",")), token);
+  if (!response.ok || !Array.isArray(response.body?.items)) throw Error("Statistics unavailable");
+  return Object.fromEntries(response.body.items
+    .filter(item => ids.includes(item.id) && /^\d+$/.test(item.statistics?.viewCount))
+    .map(item => [item.id, Number(item.statistics.viewCount)]));
+}

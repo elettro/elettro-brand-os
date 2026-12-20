@@ -1,3 +1,4 @@
+import { ViewRefresh, CurrentViews } from "./view-refresh";
 import { redirect } from "next/navigation";
 import { authenticated, session } from "@/lib/cognito-auth";
 import { brandConfigs } from "@/lib/brand-config";
@@ -147,6 +148,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   if ("failed" in data) return <main className="main">{header}<p className="card" style={{ marginTop: 16 }}>Could not load analytics: {(data as { failed: string }).failed}</p></main>;
   const nets = data.networks;
   const net = nets.find((n) => n.destination === params.net) || nets[0];
+  const videoRows = net?.destination === "youtube" ? net.top.map(p => p.id) : [];
   return <main className="main">
     {header}
     <ChangesPanel brand={brand} initial={changes} />
@@ -174,8 +176,19 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         <h2 id="an-top">Top posts · {NETWORK_NAMES[net.destination] || net.destination}</h2>
         <nav className="an-seg" aria-label="Network">{nets.map((n) => <a key={n.destination} href={href(base, { net: n.destination })} aria-current={n.destination === net.destination ? "true" : undefined}>{NETWORK_NAMES[n.destination] || n.destination}</a>)}</nav>
         <p className="muted">Ranked by {sort === "clicks" ? "clicks" : net.mainLabel} at the latest snapshot. "Caught up" means the numbers were taken late, during the first catch-up run; those never count toward grading. Open a row for why the planner picked it.</p>
+        <ViewRefresh key={JSON.stringify([brand, net.destination, net.top.map(p => p.id)])}
+          enabled={net.destination === "youtube" && net.top.length > 0}
+          refresh={async () => {
+            "use server";
+            if (!(await session()) || !(await authenticated())) throw Error("Unauthorized");
+            const response = await reviewCall<{ ok: boolean; views?: Record<string, number> }>({
+              brand, action: "youtube-views", ids: videoRows
+            });
+            if (!response.data.ok || !response.data.views) throw Error("Views unavailable");
+            return response.data.views;
+          }}>
         <div className="an-scroll"><table className="an-table">
-          <thead><tr><th scope="col">Post</th><th scope="col">Pillar</th><th scope="col">{net.mainLabel}</th><th scope="col">Likes</th><th scope="col">Comments</th><th scope="col">Clicks</th><th scope="col">Watch time</th><th scope="col">Measured</th></tr></thead>
+          <thead><tr><th scope="col">Post</th><th scope="col">Pillar</th>{net.destination === "youtube" && <th scope="col">Current views</th>}<th scope="col">{net.destination === "youtube" ? "Snapshot views" : net.mainLabel}</th><th scope="col">Likes</th><th scope="col">Comments</th><th scope="col">Clicks</th><th scope="col">Watch time</th><th scope="col">Measured</th></tr></thead>
           <tbody>{net.top.map((p) => <tr key={p.id}>
             <th scope="row">
               <details className="an-why">
@@ -189,6 +202,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
               </details>
             </th>
             <td className="muted">{p.pillar ? p.pillar.replace(/[-_]+/g, " ") : "—"}</td>
+            {net.destination === "youtube" && <td><CurrentViews id={p.id} /></td>}
             <td><strong>{fmt(p.main)}</strong></td>
             <td>{fmt(p.metrics.likes)}</td>
             <td>{fmt(p.metrics.comments)}</td>
@@ -197,6 +211,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             <td><span className={p.onTime ? "an-chip ok" : "an-chip late"}>{measuredLabel(p)}</span></td>
           </tr>)}</tbody>
         </table></div>
+        </ViewRefresh>
       </section>
 
       <div className="an-two">
