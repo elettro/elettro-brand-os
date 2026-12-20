@@ -12,6 +12,8 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   const { brand: requested } = await searchParams;
   const reviewable = REVIEW_BRANDS.filter((id) => canAccessBrand(who, id));
   // A user with none of the reviewable brands (e.g. only Neckermann Strom today) has nothing to review.
+  if (requested && requested !== "all" && !reviewable.includes(requested))
+    return <main className="main"><h1>Review</h1><p className="card">This feature is unavailable for the selected brand.</p></main>;
   const brand = reviewable.includes(requested || "") ? requested! : reviewable[0] ?? "";
   let list: ReviewList | null = null;
   let error: string | null = null;
@@ -36,6 +38,6 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
       {brands.map((b) => <a key={b.id} href={`/review?brand=${b.id}`} className={b.id === brand ? "active" : undefined}>{b.name}</a>)}
     </nav>
     {error && <p className="card" style={{ marginTop: 16 }}>Could not load the plan: {error}</p>}
-    {list && <ReviewClient initial={list} />}
+    {list && <ReviewClient key={brand} initial={list} />}
   </main>;
 }

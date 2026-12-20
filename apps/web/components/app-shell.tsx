@@ -67,7 +67,7 @@ const CLIENT_NAV: Record<string, "active" | "soon" | "hidden"> = {
 };
 
 // Who is signed in: owner sees everything; a client sees only the listed brands.
-type Scope = { owner: boolean; superAdmin: boolean; brands: string[] | null };
+type Scope = { delegated: boolean; owner: boolean; superAdmin: boolean; brands: string[] | null };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "/";
@@ -77,8 +77,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (bare) return;
     fetch("/api/auth/status", { cache: "no-store" })
-      .then((r) => r.json() as Promise<{ signedIn?: boolean; owner?: boolean; superAdmin?: boolean; brands?: string[] | null }>)
-      .then((s) => setScope(s.signedIn ? { owner: !!s.owner, superAdmin: !!s.superAdmin, brands: s.brands ?? null } : null))
+      .then((r) => r.json() as Promise<{ signedIn?: boolean; delegated?: boolean; owner?: boolean; superAdmin?: boolean; brands?: string[] | null }>)
+      .then((s) => setScope(s.signedIn ? { delegated: !!s.delegated, owner: !!s.owner, superAdmin: !!s.superAdmin, brands: s.brands ?? null } : null))
       .catch(() => setScope(null));
   }, [bare]);
   useEffect(() => {
@@ -91,8 +91,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [bare, scope]);
   if (bare) return <>{children}</>;
   const client = !!scope && !scope.owner;
-  const itemState = (item: NavItem) => item.href === "/bugs" && !scope?.superAdmin ? "hidden" : (item.children ? (client ? "hidden" : "active") : !client ? "active" : item.href ? CLIENT_NAV[item.href] ?? "soon" : "soon");
-  const brands = scope?.brands ? BRANDS.filter((b) => scope.brands!.includes(b.id)) : BRANDS;
+  const itemState = (item: NavItem) => scope?.delegated && (item.href === "/analytics" || item.href === "/spotlight" || item.href === "/holidays") ? "active" : item.href === "/bugs" && !scope?.superAdmin ? "hidden" : (item.children ? (client ? "hidden" : "active") : !client ? "active" : item.href ? CLIENT_NAV[item.href] ?? "soon" : "soon");
+  const brands = scope?.owner ? BRANDS : BRANDS.filter(b => b.id === "all" || scope?.brands?.includes(b.id));
   // Upload (/assets/add) sits under /assets, so Assets is not also lit on it.
   const isActive = (href: string) => (href === "/" || href === "/ar" ? pathname === href : href === "/assets" && pathname.startsWith("/assets/add") ? false : pathname.startsWith(href));
 
@@ -145,7 +145,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           )}
         </nav>
-        <div className="app-content">{scope?.owner && <ReconnectBanner />}{children}</div>
+        <div className="app-content">{scope?.owner && <Suspense fallback={null}><ReconnectBanner /></Suspense>}{children}</div>
       </div>
     </div>
   );

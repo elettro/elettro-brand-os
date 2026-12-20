@@ -1,12 +1,13 @@
 import { ViewRefresh, CurrentViews } from "./view-refresh";
 import { redirect } from "next/navigation";
-import { authenticated, session } from "@/lib/cognito-auth";
+import { canAccessBrand } from "@/lib/brand-access";
+import { session } from "@/lib/cognito-auth";
 import { brandConfigs } from "@/lib/brand-config";
 import { reviewCall } from "@/lib/planner-review";
 import { ChangesPanel, type ChangesList } from "./changes-panel";
 import { ANALYTICS_BRANDS, COVERAGE, NETWORK_NAMES, WHY_LABELS, ago, fmt, measuredLabel, watchTime, type BrandAnalytics, type AnalyticsNetwork } from "@/lib/analytics";
 
-// Analytics v1 (Dean, 2026-11-08): owner only (clients never see it), counts and rankings only. Posts are compared within one network,
+// Analytics v1 (Dean, 2026-11-08): owner or delegated admin, counts and rankings only. Posts are compared within one network,
 // ranked by that network's main number with clicks beside it ("sort by clicks" flips it). Grading against each account's normal and
 // planner suggestions come later, per account, once it has 30 on-time 7-day snapshots.
 const PERIODS = [7, 28, 90];
@@ -54,12 +55,16 @@ function StatsComingIn({ latest, waiting, staleHours }: { latest: Record<string,
 }
 
 export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<Params> }) {
-  if (!(await session())) redirect("/api/auth/login");
-  if (!(await authenticated())) redirect("/");
+  const who = await session();
+  if (!who) redirect("/api/auth/login");
+  if (!who.owner && !who.delegated) redirect("/");
+  const available = ANALYTICS_BRANDS.filter(id => canAccessBrand(who, id));
   const params = await searchParams;
   const days = PERIODS.includes(Number(params.days)) ? Number(params.days) : 28;
   const sort = params.sort === "clicks" ? "clicks" : "main";
-  const brand = ANALYTICS_BRANDS.includes(params.brand || "") ? params.brand! : "all";
+  if (params.brand && params.brand !== "all" && !available.includes(params.brand))
+    return <main className="main"><h1>Analytics</h1><p className="card">No analytics for the selected brand.</p></main>;
+  const brand = available.includes(params.brand || "") ? params.brand! : "all";
   const base: Params = { brand: brand === "all" ? undefined : brand, days: days === 28 ? undefined : String(days), sort: sort === "main" ? undefined : sort, net: params.net };
   const nameOf = (id: string) => brandConfigs.find((b) => b.id === id)?.name || id;
 
@@ -69,7 +74,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     <p className="muted">What each post did, measured 1 hour, 1 day, 7 days and 30 days after posting. Posts are only compared within one network: a YouTube view, an Instagram view and a Pinterest impression are different things. No grades yet: each account gets them once it has 30 on-time 7-day snapshots.</p>
     <nav className="review-brands" aria-label="Brand">
       <a href={href(base, { brand: undefined })} className={brand === "all" ? "active" : undefined}>All brands</a>
-      {ANALYTICS_BRANDS.map((b) => <a key={b} href={href(base, { brand: b, net: undefined })} className={b === brand ? "active" : undefined}>{nameOf(b)}</a>)}
+      {available.map((b) => <a key={b} href={href(base, { brand: b, net: undefined })} className={b === brand ? "active" : undefined}>{nameOf(b)}</a>)}
     </nav>
     <div className="an-controls">
       <nav aria-label="Period" className="an-seg">{PERIODS.map((d) => <a key={d} href={href(base, { days: d === 28 ? undefined : String(d) })} aria-current={d === days ? "true" : undefined}>{d} days</a>)}</nav>
@@ -81,7 +86,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   </>;
 
   if (brand === "all") {
-    const all = await Promise.all(ANALYTICS_BRANDS.map((b) => load(b, days, sort, true)));
+    const all = await Promise.all(available.map((b) => load(b, days, sort, true)));
     const ok = all.filter((a): a is BrandAnalytics => !("failed" in a));
     const failed = all.filter((a) => "failed" in a);
     const sum = (f: (a: BrandAnalytics) => number) => ok.reduce((n, a) => n + f(a), 0);
@@ -144,14 +149,14 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
 
   const data = await load(brand, days, sort, false);
   let changes: ChangesList | null = null;
-  try { changes = (await reviewCall<ChangesList>({ brand, action: "changes" })).data; } catch { changes = null; }
+  if (who.owner) try { changes = (await reviewCall<ChangesList>({ brand, action: "changes" })).data; } catch { changes = null; }
   if ("failed" in data) return <main className="main">{header}<p className="card" style={{ marginTop: 16 }}>Could not load analytics: {(data as { failed: string }).failed}</p></main>;
   const nets = data.networks;
   const net = nets.find((n) => n.destination === params.net) || nets[0];
   const videoRows = net?.destination === "youtube" ? net.top.map(p => p.id) : [];
   return <main className="main">
     {header}
-    <ChangesPanel brand={brand} initial={changes} />
+    {who.owner && <ChangesPanel brand={brand} initial={changes} />}
     <section className="card an-section" aria-labelledby="an-net">
       <h2 id="an-net">By network</h2>
       <p className="muted">Each row uses that network's own main number. "Typical post" is the median, so one hit doesn't skew it. {fmt(data.totals.posts)} posts, {fmt(data.totals.measured)} measured.</p>
@@ -180,7 +185,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
           enabled={net.destination === "youtube" && net.top.length > 0}
           refresh={async () => {
             "use server";
-            if (!(await session()) || !(await authenticated())) throw Error("Unauthorized");
+            const current = await session();
+            if (!current || !(current.owner || current.delegated) || !canAccessBrand(current, brand)) throw Error("Unauthorized");
             const response = await reviewCall<{ ok: boolean; views?: Record<string, number> }>({
               brand, action: "youtube-views", ids: videoRows
             });

@@ -14,6 +14,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const { brand: requested, month: requestedMonth } = await searchParams;
   const allowed = REVIEW_BRANDS.filter((id) => canAccessBrand(who, id));
   // "All brands" (or no choice) in the header switcher opens the first brand this user can see.
+  if (requested && requested !== "all" && !allowed.includes(requested))
+    return <main className="main"><h1>Calendar</h1><p className="card">This feature is unavailable for the selected brand.</p></main>;
   const brand = allowed.includes(requested || "") ? requested! : allowed[0] ?? "";
   const month = MONTH.test(requestedMonth || "") ? requestedMonth : undefined;
   let data: CalendarMonth | null = null;

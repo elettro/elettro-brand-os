@@ -9,7 +9,7 @@ export type BrandOption = {
 };
 
 // Pages that always show one brand (no "all brands" view) and open on this one when ?brand= is absent.
-const SINGLE_BRAND_PAGES = ["/review", "/planner", "/ar", "/multicam", "/link-in-bio", "/fine-tuning"];
+const SINGLE_BRAND_PAGES = ["/calendar", "/review", "/planner", "/ar", "/multicam", "/link-in-bio", "/fine-tuning"];
 const DEFAULT_SINGLE_BRAND = "stashbox";
 // Pages whose content belongs to one brand only: the dropdown offers just that brand (Dean 2026-12-11: the Estimate Builder
 // is Elettro's own services and pricing, not All brands info).
@@ -25,7 +25,7 @@ export function BrandSwitcher({
   const params = useSearchParams();
   const fixed = Object.entries(FIXED_BRAND_PAGES).find(([p]) => pathname.startsWith(p))?.[1];
   const singleBrand = !!fixed || SINGLE_BRAND_PAGES.some((p) => pathname.startsWith(p));
-  const options = fixed ? brands.filter((b) => b.id === fixed) : singleBrand ? brands.filter((b) => b.id !== "all") : brands;
+  const options = fixed ? brands.filter((b) => b.id === fixed) : brands;
   const requested = params.get("brand") ?? "";
   const fallback = fixed ?? (singleBrand ? DEFAULT_SINGLE_BRAND : "all");
   const brandId = options.some((b) => b.id === requested) ? requested : options.some((b) => b.id === fallback) ? fallback : options[0]?.id ?? "";
@@ -36,6 +36,10 @@ export function BrandSwitcher({
       aria-label="Select brand"
       value={brandId}
       onChange={(event) => {
+        if (singleBrand && event.target.value === "all") {
+          window.location.assign("/");
+          return;
+        }
         const next = new URLSearchParams(params.toString());
         // One-shot result params from a connect/disconnect redirect belong to the brand that was just handled; carrying them over made
         // the Connections page paint that handle on the newly picked brand (Dean 2026-11-07: Elettro showed @stashboxband).

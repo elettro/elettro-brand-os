@@ -52,7 +52,7 @@ export async function GET(request:NextRequest) {
     const access=accessFromClaims(email,claims["cognito:groups"],ownerEmail(),brandConfigs.map(b=>b.id));
     if (!access.owner && !access.brands.length) throw Error("Account not authorized");
     const back=access.owner?returnPath(next):null;
-    const destination=NextResponse.redirect(DEV_ORIGIN+(back||(access.owner?"/assets/add":"/?brand="+encodeURIComponent(access.brands[0]))));
+    const destination=NextResponse.redirect(DEV_ORIGIN+(back||(access.owner?"/assets/add":access.brands.length>1?"/":"/?brand="+encodeURIComponent(access.brands[0]))));
     const expiration=Date.now()+8*60*60*1000;
     destination.cookies.set(AUTH_COOKIE,await seal(email+"|"+expiration+"|"+encodeScope(access)),cookieSettings(8*60*60));
     destination.cookies.delete(STATE_COOKIE);
