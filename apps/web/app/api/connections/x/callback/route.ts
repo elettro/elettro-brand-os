@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { DEV_ORIGIN, authenticatedFor, serverSetting, unseal } from "@/lib/cognito-auth";
+import { DEV_ORIGIN, canManageConnections, serverSetting, unseal } from "@/lib/cognito-auth";
 import { X_BRANDS, X_CALLBACK, X_STATE_COOKIE, xApp, xBasicAuth } from "@/lib/x-connect";
 export const runtime = "nodejs";
 
@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
   const sealed = await unseal(request.cookies.get(X_STATE_COOKIE)?.value);
   const [state, brand, verifier] = (sealed || "").split("|");
   if (!state || !verifier || state !== request.nextUrl.searchParams.get("state") || !X_BRANDS.includes(brand)) return done({ error: "The connect link expired; try again" });
-  if (!(await authenticatedFor(brand))) return done({ error: "Log in to Elettro OS first" });
+  if (!(await canManageConnections(brand))) return done({ error: "Log in to Elettro OS first" });
   const denied = request.nextUrl.searchParams.get("error");
   if (denied) return done({ brand, error: denied === "access_denied" ? "X access was not granted" : denied });
   const code = request.nextUrl.searchParams.get("code");

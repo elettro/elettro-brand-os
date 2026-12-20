@@ -1,3 +1,4 @@
+import { connectionsReadOnly } from "@/lib/connection-permissions";
 import { NextRequest, NextResponse } from "next/server";
 import { session, allowedOrigin } from "@/lib/cognito-auth";
 import { canAccessBrand } from "@/lib/brand-access";
@@ -26,6 +27,9 @@ export async function POST(request: NextRequest) {
     if ((!who.owner && !who.delegated) || !supported)
       return NextResponse.json({ ok: false, error: "No access to this campaign" }, { status: 403 });
   }
+  // The LinkedIn writer on Connections queues a custom post through this shared endpoint.
+  if (body.action === "queue-custom" && connectionsReadOnly(who.email, body.brand))
+    return NextResponse.json({ ok: false, error: "Connections are view only" }, { status: 403 });
   if (!canAccessBrand(who, String(body.brand))) return NextResponse.json({ ok: false, error: "No access to this brand" }, { status: 403 });
   try {
     const { status, data } = await reviewCall(body);

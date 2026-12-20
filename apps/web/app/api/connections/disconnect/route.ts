@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authenticatedFor, allowedOrigin, serverSetting } from "@/lib/cognito-auth";
+import { canManageConnections, allowedOrigin, serverSetting } from "@/lib/cognito-auth";
 import { tiktokWorker } from "@/lib/tiktok-worker";
 export const runtime = "nodejs";
 
@@ -11,7 +11,7 @@ const apiBaseUrl =
 const NETWORKS = ["youtube", "gmb", "linkedin", "threads", "bluesky", "tiktok", "pinterest", "meta", "mastodon", "snapchat", "substack", "x", "reddit"];
 const fail = (error: string, status = 400) => NextResponse.json({ ok: false, error }, { status });
 
-// Disconnect one network for one brand. The owner, or a user in that brand's Cognito group, may do it.
+// Disconnect one network for one brand. Requires connection management access.
 // TikTok's grant is withdrawn at TikTok first; every network is then unlinked in the dev-api, which also
 // holds the brand's approved-but-unsent posts for it.
 export async function POST(request: NextRequest) {
@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
   const brand = String(body.brand || "");
   const network = String(body.network || "");
   if (!NETWORKS.includes(network) || !/^[a-z0-9-]{2,40}$/.test(brand)) return fail("Unknown brand or network");
-  if (!(await authenticatedFor(brand))) return fail("Log in to Elettro OS first", 401);
+  if (!(await canManageConnections(brand))) return fail("Log in to Elettro OS first", 401);
   try {
     if (network === "tiktok") {
       const revoked = await tiktokWorker({ action: "revoke", brand });

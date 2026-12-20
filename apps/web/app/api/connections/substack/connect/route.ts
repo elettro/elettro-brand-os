@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { DEV_ORIGIN, authenticatedFor, allowedOrigin, serverSetting } from "@/lib/cognito-auth";
+import { DEV_ORIGIN, canManageConnections, allowedOrigin, serverSetting } from "@/lib/cognito-auth";
 import { SUBSTACK_BRANDS, cookieHeader, parseSubdomain, substackProfile } from "@/lib/substack-connect";
 export const runtime = "nodejs";
 
@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
   const form = await request.formData();
   const brand = String(form.get("brand") || "");
   if (!SUBSTACK_BRANDS.includes(brand)) return done({ error: "Unknown brand" });
-  if (!(await authenticatedFor(brand))) return done({ error: "Log in to Elettro OS first" });
+  if (!(await canManageConnections(brand))) return done({ error: "Log in to Elettro OS first" });
   const subdomain = parseSubdomain(String(form.get("publication") || ""));
   const cookie = cookieHeader(String(form.get("cookie") || ""));
   if (!subdomain) return done({ brand, error: "Enter the publication address, for example yourname.substack.com" });

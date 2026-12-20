@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand } from "@aws-sdk/client-secrets-manager";
-import { DEV_ORIGIN, authenticatedFor, allowedOrigin } from "@/lib/cognito-auth";
+import { DEV_ORIGIN, canManageConnections, allowedOrigin } from "@/lib/cognito-auth";
 import { X_BRANDS, X_POST_LIMIT, X_TOKEN_PREFIX, freshXToken, type XAccountTokens } from "@/lib/x-connect";
 export const runtime = "nodejs";
 
@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
   const brand = String(form.get("brand") || "");
   const text = String(form.get("text") || "").trim();
   if (!X_BRANDS.includes(brand)) return done({ error: "Unknown brand" });
-  if (!(await authenticatedFor(brand))) return done({ error: "Log in to Elettro OS first" });
+  if (!(await canManageConnections(brand))) return done({ error: "Log in to Elettro OS first" });
   if (!text || text.length > X_POST_LIMIT) return done({ brand, error: `Write 1 to ${X_POST_LIMIT} characters` });
   try {
     const found = await brandToken(brand);

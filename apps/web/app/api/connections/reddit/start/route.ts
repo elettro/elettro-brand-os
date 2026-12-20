@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { DEV_ORIGIN, authenticatedFor, challenge, cookieSettings, seal } from "@/lib/cognito-auth";
+import { DEV_ORIGIN, canManageConnections, challenge, cookieSettings, seal } from "@/lib/cognito-auth";
 import { REDDIT_BRANDS, REDDIT_CALLBACK, REDDIT_SCOPES, REDDIT_STATE_COOKIE, redditApp } from "@/lib/reddit-connect";
 export const runtime = "nodejs";
 export async function GET(request: NextRequest) {
   const brand = request.nextUrl.searchParams.get("brand") || "";
   if (!REDDIT_BRANDS.includes(brand)) return NextResponse.json({ error: "Unknown brand" }, { status: 400 });
-  if (!(await authenticatedFor(brand))) return NextResponse.redirect(new URL("/api/auth/login", request.url));
+  if (!(await canManageConnections(brand))) return NextResponse.redirect(new URL("/api/auth/login", request.url));
   try {
     const app = await redditApp();
     const state = challenge();

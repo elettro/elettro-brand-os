@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authenticatedFor, challenge, cookieSettings, seal } from "@/lib/cognito-auth";
+import { canManageConnections, challenge, cookieSettings, seal } from "@/lib/cognito-auth";
 import {
   LINKEDIN_BRANDS, LINKEDIN_CALLBACK, LINKEDIN_CLIENT_ID, LINKEDIN_PAGES_CLIENT_ID, LINKEDIN_PAGES_SCOPES, LINKEDIN_PAGE_BRANDS,
   LINKEDIN_SCOPES, LINKEDIN_STATE_COOKIE
@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 export async function GET(request: NextRequest) {
   const brand = request.nextUrl.searchParams.get("brand") || "";
   const page = request.nextUrl.searchParams.get("kind") === "page";
-  if (!(await authenticatedFor(brand))) return NextResponse.redirect(new URL("/api/auth/login", request.url));
+  if (!(await canManageConnections(brand))) return NextResponse.redirect(new URL("/api/auth/login", request.url));
   if (!(page ? LINKEDIN_PAGE_BRANDS : LINKEDIN_BRANDS).includes(brand)) return NextResponse.json({ error: "Unknown brand" }, { status: 400 });
   const state = challenge();
   const url = new URL("https://www.linkedin.com/oauth/v2/authorization");
