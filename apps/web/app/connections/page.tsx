@@ -124,7 +124,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
     <h1>Connections</h1>
     {inView("stashbox") && locked("stashbox") && <p className="card" role="status">
       <strong>Stashbox · View only</strong> Connection controls are disabled.
-    </p>
+    </p>}
     {picked && ![brands, linkedinBrands, metaBrands, threadsBrands, gbpBrands, blueskyBrands, tiktokBrands,
       pinterestBrands, mastodonBrands, substackBrands, snapchatBrands, xBrands, redditBrands].some(list => list.length) &&
       <p className="card">No social networks are configured for {brandConfigs.find(b => b.id === picked)?.name} yet.</p>}
