@@ -1,7 +1,8 @@
-import { requireOwner } from "@/lib/page-guards";
+import { requireSession } from "@/lib/page-guards";
+import { redirect } from "next/navigation";
 
-// Elettro MultiCam host page: owner only (the host opens sessions and holds the QR code).
 export default async function Layout({ children }: Readonly<{ children: React.ReactNode }>) {
-  await requireOwner();
+  const who = await requireSession();
+  if (!who.owner && !who.delegated) redirect("/");
   return children;
 }

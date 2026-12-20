@@ -138,7 +138,7 @@ export function MultiCamHost({ brand, brandName, publicOrigin }: { brand: string
             <h2>Start a session</h2>
             <label className="mcx-lbl">Where<input className="mcx-input" value={location} maxLength={60} onChange={(e) => setLocation(e.target.value)} /></label>
             <label className="mcx-lbl">Date<input className="mcx-input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
-            <label className="mcx-lbl">Title (optional)<input className="mcx-input" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder="Stashbox Does Dylan rehearsal" /></label>
+            <label className="mcx-lbl">Title (optional)<input className="mcx-input" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder="Rehearsal" /></label>
             <label className="mcx-lbl">Events (optional, one per line; the band can add more)<textarea className="mcx-input" rows={4} value={songs} onChange={(e) => setSongs(e.target.value)} /></label>
             <button className="mcx-btn" disabled={busy || !location.trim() || !date} onClick={start}>Start session &amp; show code</button>
           </section>
@@ -163,21 +163,21 @@ export function MultiCamHost({ brand, brandName, publicOrigin }: { brand: string
                   <h2>{detail.session.brandName} · {detail.session.title || detail.session.location}</h2>
                   <p className="mcx-mu">{detail.session.sessionDate} · {detail.session.open ? <>open until {new Date(detail.session.expiresAt).toLocaleString()}</> : <b>ended — the code no longer works</b>}</p>
                   <div className="mcx-join"><span className="mcx-mu small">Join code</span><span className="mcx-bigcode">{shownCode}</span></div>
-                  <p className="mcx-mu small">Phones: open <b>{joinPage}</b> and type the code, or scan the QR. Stashbox app: <b>Scan the band&rsquo;s QR code</b>, then type the code or scan.</p>
+                  <p className="mcx-mu small">Phones: open <b>{joinPage}</b> and type the code, or scan the QR.{brand === "stashbox" && <> Stashbox app: <b>Scan the band&rsquo;s QR code</b>, then type the code or scan.</>}</p>
                   <div className="mcx-actions">
                     <button className="mcx-btn ghost" onClick={() => { navigator.clipboard?.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied ✓" : "Copy link"}</button>
                     {detail.session.open
                       ? <button className="mcx-btn ghost" disabled={busy} onClick={() => op({ op: "end-session" })}>End session</button>
                       : <button className="mcx-btn ghost" disabled={busy} onClick={() => op({ op: "reopen-session" })}>Reopen</button>}
                   </div>
-                  <p className="mcx-mu small">Only you can open this page. Anyone with the code can upload until the session ends. Delivery folder: <code>{detail.session.deliveryFolder}</code></p>
-                  <div className="mcx-app">
+                  <p className="mcx-mu small">Only authorized hosts can open this page. Anyone with the code can upload until the session ends. Delivery folder: <code>{detail.session.deliveryFolder}</code></p>
+                  {brand !== "silverback-music" && <div className="mcx-app">
                     <label><input type="checkbox" checked={detail.session.public} disabled={busy} onChange={(e) => op({ op: "set-public", public: e.target.checked, lateDays })} /> <b>Public in the Stashbox app</b></label>
                     <label className="mcx-mu small">late uploads for <select className="mcx-input mcx-small" value={lateDays} onChange={(e) => { const d = Number(e.target.value); setLateDays(d); if (detail.session.public) op({ op: "set-public", public: true, lateDays: d }); }}>{LATE_DAYS.map((d) => <option key={d} value={d}>{d} days</option>)}</select> after the show</label>
                     <p className="mcx-mu small">{detail.session.public
                       ? <>Signed-in Stashbox listeners see this show in the app and can film it. {detail.session.uploadsUntil ? <>They can add clips until {new Date(detail.session.uploadsUntil).toLocaleString()}.</> : "No uploads after the show."}</>
                       : "Off: only people with the code can upload (the app takes the code too)."}</p>
-                  </div>
+                  </div>}
                 </div>
               </div>
 

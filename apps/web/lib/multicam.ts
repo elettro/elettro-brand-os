@@ -24,7 +24,7 @@ export const PUBLIC_APP_OPS = ["app-config"] as const;
 export const MULTICAM_APP_BRAND = process.env.MULTICAM_APP_BRAND || "stashbox";
 
 // Brands that can run a MultiCam session (Stashbox first; add a brand here to open it up).
-export const MULTICAM_BRANDS = ["stashbox", "elettro"];
+export const MULTICAM_BRANDS = ["stashbox", "elettro", "silverback-music"];
 
 // Which brand /multicam shows: the header's ?brand=, else Stashbox (the page has no "all brands" view).
 export function multicamBrandFor(requested: string | undefined): { id: string; enabled: boolean } {
