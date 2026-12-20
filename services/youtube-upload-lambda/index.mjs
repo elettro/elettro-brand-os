@@ -1,6 +1,6 @@
 import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
 import { LambdaClient, InvokeCommand } from "@aws-sdk/client-lambda";
-import { collectForVideo, checkAnalyticsAccess } from "./metrics.mjs";
+import { currentViews, collectForVideo, checkAnalyticsAccess } from "./metrics.mjs";
 
 // Uploads videos from the brand Dropbox to connected YouTube channels.
 // Runs outside the VPC (it needs Google and Dropbox) and is only invoked directly
@@ -289,6 +289,11 @@ export async function handler(event = {}) {
       console.error("Tick failed:", error?.message);
       return result(502, { ok: false, error: error?.message || "Tick failed" });
     }
+  }
+  if (event.action === "current-views") {
+    try {
+      return result(200, { ok: true, views: await currentViews(event.ids, await googleAccessToken(event.channelId)) });
+    } catch { return result(502, { ok: false }); }
   }
   if (event.action === "metrics" || event.action === "metrics-check") {
     try { return result(200, event.action === "metrics" ? await collectMetrics() : await checkMetricsAccess()); } catch (error) {

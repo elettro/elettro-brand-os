@@ -1,3 +1,5 @@
+import { LambdaClient, InvokeCommand } from "@aws-sdk/client-lambda";
+import { TICK_WORKERS } from "./ops-tick.mjs";
 /**
  * Review page backend (POST /planner/review). The web app's /review page sends one
  * action per request with the shared connect key; every action is scoped to a brand.
@@ -420,6 +422,7 @@ export async function handlePlannerReview(event, body, connectDatabase, json, de
     calendar: (c, b) => calendarMonth(c, b, body, deps.now),
     "replan-slot": (c, b) => replanSlot(c, b, body, deps),
     // Analytics page (analytics.mjs): counts and rankings from the PostMetric snapshots, read only. The web page is owner-only.
+    "youtube-views": (c, b) => youtubeViews(c, b, body.ids),
     analytics: (c, b) => brandAnalytics(c, b, body, deps.now),
     // Changes for next week (planner-changes.mjs): proposals from findings; nothing reaches the planner until approved.
     changes: (c, b) => listChanges(c, b),
@@ -469,4 +472,33 @@ export async function handlePlannerReview(event, body, connectDatabase, json, de
   } finally {
     if (client) { try { await client.end(); } catch {} }
   }
+}
+
+async function youtubeViews(client, brand, ids) {
+  if (!Array.isArray(ids) || !ids.length || ids.length > 10 ||
+      !ids.every(id => typeof id === "string" && id.length <= 128))
+    return { code: 400, body: { ok: false } };
+  const { rows } = await client.query(`
+    SELECT pl."id", pl."externalPostId" AS video, sa."externalAccountId" AS channel
+    FROM "PublicationLedger" pl JOIN "SocialAccount" sa
+      ON sa."id" = pl."socialAccountId" AND sa."brandId" = pl."brandId"
+    WHERE pl."brandId" = $1 AND pl."destination" = 'youtube'
+      AND pl."id"::text = ANY($2::text[]) AND pl."externalPostId" IS NOT NULL
+      AND sa."externalAccountId" IS NOT NULL`, [brand.id, ids]);
+  const lambda = new LambdaClient({ maxAttempts: 1 });
+  const views = {};
+  for (const channelId of new Set(rows.map(r => r.channel))) {
+    const posts = rows.filter(r => r.channel === channelId);
+    const response = await lambda.send(new InvokeCommand({
+      FunctionName: TICK_WORKERS.youtube,
+      Payload: Buffer.from(JSON.stringify({ action: "current-views", channelId, ids: posts.map(r => r.video) }))
+    }));
+    const data = JSON.parse(Buffer.from(response.Payload).toString());
+    if (!data.ok) return { code: 502, body: { ok: false } };
+    for (const post of posts) {
+      const count = data.views[post.video];
+      if (Number.isSafeInteger(count)) views[post.id] = count;
+    }
+  }
+  return { code: 200, body: { ok: true, views } };
 }
