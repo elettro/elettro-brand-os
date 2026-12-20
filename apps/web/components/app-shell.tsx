@@ -1,5 +1,7 @@
 "use client";
 
+import { DELEGATED_SECTIONS } from "@/lib/brand-access";
+
 import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
@@ -76,10 +78,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const bare = pathname === "/mc" || BARE.some((p) => pathname.startsWith(p));
   useEffect(() => {
     if (bare) return;
-    fetch("/api/auth/status", { cache: "no-store" })
+    const refresh = () => fetch("/api/auth/status", { cache: "no-store" })
       .then((r) => r.json() as Promise<{ signedIn?: boolean; delegated?: boolean; owner?: boolean; superAdmin?: boolean; brands?: string[] | null }>)
       .then((s) => setScope(s.signedIn ? { delegated: !!s.delegated, owner: !!s.owner, superAdmin: !!s.superAdmin, brands: s.brands ?? null } : null))
       .catch(() => setScope(null));
+    void refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
   }, [bare]);
   useEffect(() => {
     if (bare || !scope) return;
@@ -91,7 +96,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [bare, scope]);
   if (bare) return <>{children}</>;
   const client = !!scope && !scope.owner;
-  const itemState = (item: NavItem) => scope?.delegated && (item.href === "/analytics" || item.href === "/spotlight" || item.href === "/holidays") ? "active" : item.href === "/bugs" && !scope?.superAdmin ? "hidden" : (item.children ? (client ? "hidden" : "active") : !client ? "active" : item.href ? CLIENT_NAV[item.href] ?? "soon" : "soon");
+  const itemState = (item: NavItem) => scope?.delegated && item.href && DELEGATED_SECTIONS.includes(item.href) ? "active" : item.href === "/bugs" && !scope?.superAdmin ? "hidden" : (item.children ? (client ? "hidden" : "active") : !client ? "active" : item.href ? CLIENT_NAV[item.href] ?? "soon" : "soon");
   const brands = scope?.owner ? BRANDS : BRANDS.filter(b => b.id === "all" || scope?.brands?.includes(b.id));
   // Upload (/assets/add) sits under /assets, so Assets is not also lit on it.
   const isActive = (href: string) => (href === "/" || href === "/ar" ? pathname === href : href === "/assets" && pathname.startsWith("/assets/add") ? false : pathname.startsWith(href));
@@ -106,6 +111,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <a className="app-live" href="https://elettro.com/dash/" target="_blank" rel="noreferrer">
             <i aria-hidden="true" /> Live status
           </a>
+          {client && !scope?.delegated && <a className="app-logout" href="/api/auth/login" title="Sign in again to load updated brand permissions">Refresh access</a>}
           <a className="app-logout" href="/api/auth/logout">Log out</a>
         </div>
       </header>

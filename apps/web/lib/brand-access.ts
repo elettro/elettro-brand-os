@@ -46,3 +46,9 @@ export function selectedBrands(access: Access, supported: readonly string[], req
   return supported.filter(id => canAccessBrand(access, id) &&
     (!requested || requested === "all" || requested === id));
 }
+
+export const DELEGATED_SECTIONS = ["/holidays", "/spotlight", "/analytics", "/multicam"];
+
+export function canHostMultiCam(who: Access, brand: string, enabled: readonly string[]): boolean {
+  return (who.owner || who.delegated === true) && enabled.includes(brand) && canAccessBrand(who, brand);
+}
