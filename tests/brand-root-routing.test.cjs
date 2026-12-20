@@ -6,8 +6,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const base = path.resolve(__dirname, "..");
 const read = p => fs.readFileSync(path.join(base,p),"utf8");
-const brands = ["stashbox","elettro","solarmeister","neckermann-strom","weightlossdavie","therasbox","pianomusicsoothing","deanpalermo","rompe","reggaeland","google-review"];
-test("six brands use the consolidated media root",()=>{
+const brands = ["stashbox","elettro","solarmeister","neckermann-strom","weightlossdavie","therasbox","pianomusicsoothing","deanpalermo","rompe","silverback-music","reggaeland","google-review"];
+test("configured brands use the consolidated media root",()=>{
  const config = read("apps/web/lib/brand-config.ts");
  const api = read("services/dev-api-lambda/index.mjs");
  const db = read("services/dev-api-lambda/db-main.mjs");

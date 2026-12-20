@@ -13,6 +13,7 @@ const brands=[
  {id:"pianomusicsoothing",name:"Piano Music Soothing"},
  {id:"deanpalermo",name:"Dean Palermo"},
  {id:"rompe",name:"Rompe"},
+ {id:"silverback-music",name:"Silverback Music"},
  {id:"reggaeland",name:"Reggae.Land"}
 ];
 
