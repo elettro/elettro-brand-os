@@ -3,16 +3,16 @@
 import { useEffect, useState } from "react";
 
 const DASH_URL = "https://elettro.com/dash/";
-const SNAPSHOT = "November 13, 2026";
+const SNAPSHOT = "December 22, 2026";
 
 const SLIDES = [
   {
     id: "race",
     eyebrow: "Publishing performance",
-    title: "The 2,000 Post Race",
+    title: "The 5,000 Post Race",
     description: "See real posts published across connected brands and networks, plus what is already approved and waiting in the queue.",
     takeaway: "Proof that the publishing engine runs beyond a single campaign.",
-    stat: "1,502",
+    stat: "5,186",
     statLabel: "published posts"
   },
   {
@@ -30,7 +30,7 @@ const SLIDES = [
     title: "The Milestones",
     description: "Published posts, prepared creative, AR scans, and phone-remote triggers tell the story of a system already working.",
     takeaway: "See activity across Elettro's connected tools in one place.",
-    stat: "5,153",
+    stat: "5,295",
     statLabel: "assets in the system"
   },
   {
@@ -39,7 +39,7 @@ const SLIDES = [
     title: "The Plug-In Matrix",
     description: "A brand-by-brand view of connected social profiles, pending integrations, and publishing readiness.",
     takeaway: "One operating system. Separate rules for every brand.",
-    stat: "10",
+    stat: "11",
     statLabel: "brands shown on the dashboard"
   },
   {
@@ -48,7 +48,7 @@ const SLIDES = [
     title: "The Ready Stack",
     description: "See approved images, video, and audio queued as reusable, brand-specific creative inventory.",
     takeaway: "Prep the asset library once. Keep the content calendar moving.",
-    stat: "5,153",
+    stat: "5,295",
     statLabel: "assets ready to post"
   },
   {
@@ -57,8 +57,8 @@ const SLIDES = [
     title: "Publishing by Network",
     description: "Compare where posts are going, which destinations lead, and how brands distribute content across platforms.",
     takeaway: "Every network gets an intentional content cadence.",
-    stat: "283",
-    statLabel: "Instagram posts in the snapshot"
+    stat: "823",
+    statLabel: "Facebook posts in the snapshot"
   },
   {
     id: "ar",
@@ -66,7 +66,7 @@ const SLIDES = [
     title: "The AR Scan Counter",
     description: "Track image-marker scans, button taps, participating brands, and which interactive experiences attract attention.",
     takeaway: "Connect printed and physical marketing to measurable digital actions.",
-    stat: "192",
+    stat: "308",
     statLabel: "tracked AR scans"
   },
   {
@@ -75,25 +75,30 @@ const SLIDES = [
     title: "The Remote Counter",
     description: "Watch mobile phones connect to interactive experiences and track how many screen actions those sessions generate.",
     takeaway: "Go beyond impressions. Count real interactions.",
-    stat: "110",
+    stat: "132",
     statLabel: "remote triggers"
   }
 ] as const;
 
 type SlideId = (typeof SLIDES)[number]["id"];
-const RACE_BARS = [13, 20, 28, 23, 37, 35, 47, 58, 56, 74, 69, 83, 97, 84, 92, 100];
+// Public dashboard: published posts per day, Dec 6–21, 2026.
+const DAILY_POSTS = [54, 26, 24, 25, 108, 102, 96, 83, 76, 79, 77, 79, 83, 78, 68, 50];
+const RACE_BARS = DAILY_POSTS.map(n => n / Math.max(...DAILY_POSTS) * 100);
+// Public dashboard: AR scans per day, Nov 23–Dec 22, 2026.
+const DAILY_SCANS = [1, 2, 12, 0, 4, 0, 0, 0, 7, 0, 19, 45, 7, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0];
+const SCAN_BARS = DAILY_SCANS.map(n => n / Math.max(...DAILY_SCANS) * 100);
 const NETWORKS = [
-  ["Instagram", 283], ["Facebook", 277], ["Mastodon", 168],
-  ["Bluesky", 162], ["Pinterest", 154], ["Threads", 138], ["YouTube", 120]
+  ["Facebook", 823], ["Instagram", 803], ["Mastodon", 588],
+  ["Pinterest", 585], ["Threads", 533], ["YouTube", 471], ["X", 419]
 ] as const;
 
 function MiniDashboard({ kind }: { kind: SlideId }) {
   if (kind === "race") {
     return (
       <>
-        <div className="dbs-mini-kpis"><div><b>1,502</b><span>Published</span></div><div><b>938</b><span>Approved + scheduled</span></div><div><b>2,000</b><span>Next finish line</span></div></div>
-        <div className="dbs-chart" aria-hidden="true">{RACE_BARS.map((v, i) => <i key={i} style={{ height: v + "%" }} />)}</div>
-        <div className="dbs-mini-foot"><span>Stashbox · 990 posts</span><span>SolarMeister · 377 posts</span></div>
+        <div className="dbs-mini-kpis"><div><b>5,186</b><span>Published</span></div><div><b>426</b><span>Approved + scheduled</span></div><div><b>5,000</b><span>Goal reached</span></div></div>
+        <div className="dbs-chart" role="img" aria-label="Daily published posts, December 6 to 21, 2026">{RACE_BARS.map((v, i) => <i key={i} style={{ height: v + "%" }} />)}</div>
+        <div className="dbs-mini-foot"><span>Stashbox · 2,731 posts</span><span>SolarMeister · 1,616 posts</span></div>
       </>
     );
   }
@@ -108,7 +113,7 @@ function MiniDashboard({ kind }: { kind: SlideId }) {
   if (kind === "milestones") {
     return (
       <div className="dbs-milestone-grid">
-        {[[ "1,504", "Posts published" ], ["5,153", "Assets prepared"],["192","AR scans"],["110","Remote triggers"]].map(([n,label])=><div key={label}><b>{n}</b><span>{label}</span><i /></div>)}
+        {[[ "5,186", "Posts published" ], ["5,295", "Assets prepared"],["308","AR scans"],["132","Remote triggers"]].map(([n,label])=><div key={label}><b>{n}</b><span>{label}</span><i /></div>)}
       </div>
     );
   }
@@ -122,35 +127,35 @@ function MiniDashboard({ kind }: { kind: SlideId }) {
           ["Elettro",[1,1,1,1,1,1,1,1]],
           ["Neckermann",[1,0,0,0,0,1,1,1]]
         ].map(([name,flags])=><div className="dbs-matrix-row" key={name as string}><strong>{name as string}</strong>{(flags as number[]).map((f,i)=><i key={i} className={f ? "ready" : "pending"} />)}</div>)}
-        <p>Connected and in-progress profiles by brand</p>
+        <p>62 of 143 profiles plugged in · 4 of 11 brands shown</p>
       </div>
     );
   }
   if (kind === "assets") {
     return (
       <>
-        <div className="dbs-mini-kpis"><div><b>1,986</b><span>Images</span></div><div><b>1,990</b><span>Videos</span></div><div><b>1,177</b><span>Audio</span></div></div>
-        <div className="dbs-asset-bars">{[["Stashbox",1925],["SolarMeister",1445],["Stock gallery",1521],["Neckermann",159]].map(([name,n])=><div key={name}><span>{name}</span><i><b style={{width:(Number(n)/1925*100)+"%"}} /></i><strong>{n.toLocaleString()}</strong></div>)}</div>
+        <div className="dbs-mini-kpis"><div><b>2,011</b><span>Images</span></div><div><b>2,107</b><span>Videos</span></div><div><b>1,177</b><span>Audio</span></div></div>
+        <div className="dbs-asset-bars">{[["Stashbox",1946],["Stock gallery",1521],["SolarMeister",1445],["Neckermann",159]].map(([name,n])=><div key={name}><span>{name}</span><i><b style={{width:(Number(n)/1946*100)+"%"}} /></i><strong>{n.toLocaleString()}</strong></div>)}</div>
       </>
     );
   }
   if (kind === "networks") {
     return (
-      <div className="dbs-network-bars">{NETWORKS.map(([name,n])=><div key={name}><span>{name}</span><i><b style={{width:(n/283*100)+"%"}} /></i><strong>{n}</strong></div>)}</div>
+      <div className="dbs-network-bars">{NETWORKS.map(([name,n])=><div key={name}><span>{name}</span><i><b style={{width:(n/NETWORKS[0][1]*100)+"%"}} /></i><strong>{n}</strong></div>)}</div>
     );
   }
   if (kind === "ar") {
     return (
       <>
-        <div className="dbs-mini-kpis"><div><b>192</b><span>Marker scans</span></div><div><b>20</b><span>Button taps</span></div><div><b>21 / 23</b><span>Markers activated</span></div></div>
-        <div className="dbs-chart dbs-chart-ar" aria-hidden="true">{[75,5,80,7,4,3,4,100,3,9,12,21,11,7].map((v,i)=><i key={i} style={{height:v+"%"}} />)}</div>
-        <div className="dbs-mini-foot"><span>Experience scans</span><span>No resident identities collected</span></div>
+        <div className="dbs-mini-kpis"><div><b>308</b><span>Marker scans</span></div><div><b>42</b><span>Button taps</span></div><div><b>45 / 112</b><span>Markers activated</span></div></div>
+        <div className="dbs-chart dbs-chart-ar" role="img" aria-label="Daily AR scans, November 23 to December 22, 2026">{SCAN_BARS.map((v,i)=><i key={i} style={{height:v+"%"}} />)}</div>
+        <div className="dbs-mini-foot"><span>Daily scans · last 30 days</span><span>No resident identities collected</span></div>
       </>
     );
   }
   return (
     <>
-      <div className="dbs-mini-kpis"><div><b>110</b><span>Phone triggers</span></div><div><b>289</b><span>Screens opened</span></div></div>
+      <div className="dbs-mini-kpis"><div><b>132</b><span>Phone triggers</span></div><div><b>541</b><span>Screens opened</span></div></div>
       <div className="dbs-remote-flow"><div><b>QR</b><span>Scan</span></div><i aria-hidden="true">→</i><div><b>PHONE</b><span>Connect</span></div><i aria-hidden="true">→</i><div><b>SCREEN</b><span>Interact</span></div></div>
       <div className="dbs-mini-foot"><span>Live trigger activity</span><span>Measured interactions</span></div>
     </>
