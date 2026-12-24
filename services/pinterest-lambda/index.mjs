@@ -331,6 +331,19 @@ export async function verifyMetrics({ limit = 4 } = {}, deps = {}) {
   return out;
 }
 
+/**
+ * Daily login check: claim-due-posts lists the accounts due (once a day, after 7 AM New York) and the dev API keeps the
+ * outcome for the warning banner. Runs inside the tick so no second process refreshes a login at the same moment.
+ */
+export async function checkLogins(destination, ids, probe, callApi = api) {
+  if (!ids?.length) return;
+  const results = [];
+  for (const id of ids) {
+    try { await probe(id); results.push({ id, ok: true }); } catch (error) { results.push({ id, ok: false, error: error?.message || "Login check failed" }); }
+  }
+  await callApi({ action: "record-login-checks", destination, results }).catch((error) => console.error("Login check not saved:", error?.message));
+}
+
 async function publishingTick() {
   const claimed = await api({ action: "claim-due-posts", destination: "pinterest", placements: PLACEMENTS, limit: POSTS_PER_TICK });
   if (!claimed.ok) throw new Error(`claim-due-posts failed: ${claimed.error}`);
@@ -347,6 +360,7 @@ async function publishingTick() {
     await api({ action: "finish-post", id: post.id, ...outcome });
     published.push({ id: post.id, ...outcome });
   }
+  await checkLogins("pinterest", claimed.loginChecks, async (id) => pinterest((await account(id)).accessToken, "GET", "/user_account"), api);
   return { missed: claimed.missed, stuck: claimed.stuck, published };
 }
 

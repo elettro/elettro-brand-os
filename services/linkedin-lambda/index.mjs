@@ -531,6 +531,19 @@ export async function verifyMetrics({ limit = 6 } = {}, deps = {}) {
   return out;
 }
 
+/**
+ * Daily login check: claim-due-posts lists the accounts due (once a day, after 7 AM New York) and the dev API keeps the
+ * outcome for the warning banner. Runs inside the tick so no second process refreshes a login at the same moment.
+ */
+export async function checkLogins(destination, ids, probe, callApi = api) {
+  if (!ids?.length) return;
+  const results = [];
+  for (const id of ids) {
+    try { await probe(id); results.push({ id, ok: true }); } catch (error) { results.push({ id, ok: false, error: error?.message || "Login check failed" }); }
+  }
+  await callApi({ action: "record-login-checks", destination, results }).catch((error) => console.error("Login check not saved:", error?.message));
+}
+
 export async function publishingTick(deps = {}) {
   const { callApi = api, publishOne = async (post) => publish(await account(post.channelId), post), loginOk = hasValidLogin } = deps;
   // An expired login means every post that comes due would fail; leave them approved until it is reconnected.
@@ -553,6 +566,7 @@ export async function publishingTick(deps = {}) {
     await callApi({ action: "finish-post", id: post.id, ...outcome });
     published.push({ id: post.id, ...outcome });
   }
+  await checkLogins("linkedin", claimed.loginChecks, (id) => account(id), callApi);
   return { missed: claimed.missed, stuck: claimed.stuck, published };
 }
 
