@@ -13,6 +13,7 @@ import { TIKTOK_BRANDS } from "@/lib/tiktok-connect";
 import { TiktokPost } from "@/components/tiktok-post";
 import { LinkedInWriter } from "@/components/linkedin-writer";
 import { ConnectionDisconnect } from "@/components/connection-disconnect";
+import { HashAnchor } from "@/components/hash-anchor";
 import { PINTEREST_BOARDS, PINTEREST_BRANDS } from "@/lib/pinterest-connect";
 import { PinterestPost } from "@/components/pinterest-post";
 import { ReconnectCountdown } from "@/components/reconnect-countdown";
@@ -132,6 +133,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
     {connected && <p className="card" style={{ marginTop: 16 }}>Connected <b>{connected}</b>{brandName ? <> to {brandName}</> : null}.</p>}
     {disconnected && <p className="card" style={{ marginTop: 16 }}>Disconnected <b>{disconnected}</b>{brandName ? <> from {brandName}</> : null}. Elettro OS will not post to it, and posts already approved for it are back to planned. To also remove its permission, use the account&apos;s own security settings (for Google, myaccount.google.com/permissions).</p>}
     {error && network !== "linkedin" && network !== "mastodon" && network !== "substack" && network !== "x" && network !== "reddit" && <p className="card" style={{ marginTop: 16 }}>Could not connect{brandName ? ` ${brandName}` : ""}: {error}</p>}
+    <HashAnchor />
     {brands.length > 0 && <>
     <div className="grid" id="youtube" style={{ marginTop: 20 }}>
       {brands.map((b) => {
