@@ -15,6 +15,14 @@ const DEFAULT_SINGLE_BRAND = "stashbox";
 // is Elettro's own services and pricing, not All brands info).
 const FIXED_BRAND_PAGES: Record<string, string> = { "/admin/estimate-builder": "elettro" };
 
+/** What the dropdown shows for this address: a brand id, or "all". The login banner uses it too, so both always agree. */
+export function brandInView(pathname: string, requested: string | null) {
+  const fixed = Object.entries(FIXED_BRAND_PAGES).find(([p]) => pathname.startsWith(p))?.[1];
+  const singleBrand = !!fixed || SINGLE_BRAND_PAGES.some((p) => pathname.startsWith(p));
+  const fallback = fixed ?? (singleBrand ? DEFAULT_SINGLE_BRAND : "all");
+  return { fixed, singleBrand, fallback, brandId: fixed ?? (requested || fallback) };
+}
+
 // The header dropdown and each page's own brand row share one value: the ?brand= query.
 export function BrandSwitcher({
   brands
@@ -23,11 +31,9 @@ export function BrandSwitcher({
 }) {
   const pathname = usePathname() || "/";
   const params = useSearchParams();
-  const fixed = Object.entries(FIXED_BRAND_PAGES).find(([p]) => pathname.startsWith(p))?.[1];
-  const singleBrand = !!fixed || SINGLE_BRAND_PAGES.some((p) => pathname.startsWith(p));
+  const { fixed, singleBrand, fallback } = brandInView(pathname, params.get("brand"));
   const options = fixed ? brands.filter((b) => b.id === fixed) : brands;
   const requested = params.get("brand") ?? "";
-  const fallback = fixed ?? (singleBrand ? DEFAULT_SINGLE_BRAND : "all");
   const brandId = options.some((b) => b.id === requested) ? requested : options.some((b) => b.id === fallback) ? fallback : options[0]?.id ?? "";
 
   return (

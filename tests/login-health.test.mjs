@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { lastCheckTime, errorKind, loginProblem, recordLoginChecks } from "../services/dev-api-lambda/login-health.mjs";
 import { checkLogins, publishingTick } from "../services/bluesky-lambda/index.mjs";
 import { publishingTick as metaTick } from "../services/meta-lambda/index.mjs";
-import { bannerNotices } from "../apps/web/lib/token-expiry.ts";
+import { bannerNotices, newestFailure } from "../apps/web/lib/token-expiry.ts";
 
 const json = (statusCode, body) => ({ statusCode, body });
 
@@ -93,10 +93,22 @@ test("banner wording: stopped, failing and expiring, one line per account", () =
   const now = Date.parse("2026-12-24T12:00:00Z");
   const profile = (destination, loginProblem, tokenExpiresAt = null) => ({ destination, loginProblem, tokenExpiresAt });
   const out = bannerNotices({ brands: [{ slug: "solarmeister", name: "SolarMeister", profiles: [
-    profile("bluesky", { kind: "login", since: null }, "2027-05-01T00:00:00Z"), profile("instagram", { kind: "posts", since: null, count: 3, placement: "video" }),
+    profile("bluesky", { kind: "login", since: null }, "2027-05-01T00:00:00Z"), profile("instagram", { kind: "posts", since: "2026-12-20T00:00:00Z", count: 3, placement: "video" }),
     profile("linkedin", null, "2026-12-28T12:00:00Z"), profile("x", null), profile("youtube")] }] }, now);
-  assert.deepEqual(out.map((n) => [n.network, n.text, n.action, n.page]), [
-    ["Bluesky", "login stopped working; posts are not going out.", "Reconnect", "/connections"],
-    ["Instagram", "the last 3 video posts failed.", "See why", "/review"],
-    ["LinkedIn", "login expires in 4 days.", "Reconnect", "/connections"]]);
+  assert.deepEqual(out.map((n) => [n.network, n.text, n.href || n.failing]), [
+    ["Bluesky", "login stopped working; posts are not going out.", "/connections?brand=solarmeister#bluesky"],
+    ["Instagram", "the last 3 video posts failed.", { destination: "instagram", placement: "video", since: "2026-12-20T00:00:00Z" }],
+    ["LinkedIn", "login expires in 4 days.", "/connections?brand=solarmeister#linkedin"]]);
+});
+
+test("Instagram and Facebook reconnect on their shared Meta card", () => {
+  const profiles = ["instagram", "facebook"].map((destination) => ({ destination, loginProblem: { kind: "login", since: null } }));
+  assert.deepEqual(bannerNotices({ brands: [{ slug: "elettro", name: "Elettro", profiles }] }).map((n) => n.href), ["/connections?brand=elettro#meta", "/connections?brand=elettro#meta"]);
+});
+
+test("See why finds the newest failed post of that network and format", () => {
+  const post = (scheduledFor, over = {}) => ({ destination: "pinterest", placement: "carousel", status: "failed", scheduledFor, failureReason: scheduledFor, ...over });
+  const f = { destination: "pinterest", placement: "carousel", since: null };
+  assert.equal(newestFailure([post("2026-12-11"), post("2026-12-20"), post("2026-12-22", { placement: "pin" }), post("2026-12-23", { status: "approved" })], f).failureReason, "2026-12-20");
+  assert.equal(newestFailure([], f), null);
 });
