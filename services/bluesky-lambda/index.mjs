@@ -193,10 +193,20 @@ async function api(payload) {
   return { statusCode: out.statusCode, ...JSON.parse(out.body || "{}") };
 }
 
+// Secrets Manager reads can lag a write by a few seconds. The library re-reads the session for every request, so a lagging
+// read right after a refresh handed it the refresh token that had just been used; Bluesky answers "Refresh token replayed"
+// and kills the whole login (EOS-BUG-0010). Sessions written in the last few minutes are therefore served from memory. The
+// map is shared by every client in this process (keep-alive and publishing each build one) and entries lapse, so a warm
+// Lambda still picks up a login that was reconnected on the website.
+const RECENT_WRITE_MS = 5 * 60_000;
+const recentWrites = new Map();
+
 /** A NodeSavedSessionStore whose storage is the account's secret; see oauthClient. */
-export function secretSessionStore({ readSecret, writeSecret, now, changed }) {
+export function secretSessionStore({ readSecret, writeSecret, now, changed, recent = recentWrites }) {
   return {
     async get(did) {
+      const written = recent.get(did);
+      if (written && now().getTime() - written.at < RECENT_WRITE_MS) return written.session;
       const record = await readSecret(secretNameFor(did)).catch(() => null);
       return record?.session;
     },
@@ -205,13 +215,16 @@ export function secretSessionStore({ readSecret, writeSecret, now, changed }) {
       const record = await readSecret(SecretId).catch(() => ({}));
       const at = now();
       await writeSecret(SecretId, { ...record, did, session, refreshedAt: at.toISOString(), expiresAt: new Date(at.getTime() + REFRESH_WINDOW_MS).toISOString() });
+      recent.set(did, { session, at: at.getTime() });
       changed.add(did);
     },
     async del(did) {
+      recent.delete(did);
       const SecretId = secretNameFor(did);
       const record = await readSecret(SecretId).catch(() => null);
       // Revoked or rejected: keep the record (so the account shows as needing a reconnect) but drop the dead session.
       if (record) await writeSecret(SecretId, { ...record, session: undefined, revokedAt: now().toISOString() });
+      changed.add(did);
     }
   };
 }
@@ -407,13 +420,16 @@ async function restoreSession(client, record) {
   }
 }
 
-// Moves the reconnect countdown for every login whose token the library just rotated.
+// Moves the reconnect countdown for every login whose token the library just rotated, and ends it for one that just died, so
+// Connections reads "Expired" instead of the old date. Only once per change: set-token-expiry also touches
+// SocialAccount.updatedAt, which the daily login check (dev-api login-health.mjs) reads as a reconnect.
 export async function moveCountdowns(changed, callApi = api, read = secretJson) {
   const moved = [];
   for (const did of changed) {
     const record = await read(secretNameFor(did)).catch(() => null);
-    if (!record?.expiresAt) continue;
-    const out = await callApi({ action: "set-token-expiry", destination: "bluesky", externalAccountId: did, tokenExpiresAt: record.expiresAt })
+    const tokenExpiresAt = record?.revokedAt || record?.expiresAt;
+    if (!tokenExpiresAt) continue;
+    const out = await callApi({ action: "set-token-expiry", destination: "bluesky", externalAccountId: did, tokenExpiresAt })
       .catch((error) => ({ ok: false, error: error?.message }));
     moved.push({ did, ok: Boolean(out.ok), ...(out.ok ? {} : { error: out.error || "set-token-expiry failed" }) });
   }
