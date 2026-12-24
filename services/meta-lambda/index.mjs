@@ -364,6 +364,19 @@ export async function verifyMetrics({ limit = 6 } = {}, deps = {}) {
   return out;
 }
 
+/**
+ * Daily login check: claim-due-posts lists the accounts due (once a day, after 7 AM New York) and the dev API keeps the
+ * outcome for the warning banner. Runs inside the tick so no second process refreshes a login at the same moment.
+ */
+export async function checkLogins(destination, ids, probe, callApi = api) {
+  if (!ids?.length) return;
+  const results = [];
+  for (const id of ids) {
+    try { await probe(id); results.push({ id, ok: true }); } catch (error) { results.push({ id, ok: false, error: error?.message || "Login check failed" }); }
+  }
+  await callApi({ action: "record-login-checks", destination, results }).catch((error) => console.error("Login check not saved:", error?.message));
+}
+
 export async function publishingTick(deps = {}) {
   const { callApi = api, publish = publishPost } = deps;
   const tick = { missed: 0, stuck: 0, published: [], errors: [] };
@@ -386,6 +399,8 @@ export async function publishingTick(deps = {}) {
         await callApi({ action: "finish-post", id: post.id, ...outcome });
         tick.published.push({ id: post.id, destination, ...outcome });
       }
+      await checkLogins(destination, claimed.loginChecks,
+        async (id) => graph("GET", id, { fields: "id" }, (await tokenRecord(destination, id)).pageAccessToken, "login check"), callApi);
     } catch (error) {
       console.error(`Meta ${destination} tick failed:`, error?.message);
       tick.errors.push(`${destination}: ${error?.message || "Tick failed"}`);

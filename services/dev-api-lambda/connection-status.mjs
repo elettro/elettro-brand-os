@@ -5,6 +5,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { defaultIntelligenceRoot } from "./intelligence.mjs";
 import { LIBRARY_SLUG } from "./shared-audio-library.mjs";
+import { ensureLoginCheckColumns, loadPostFailures, loginProblem } from "./login-health.mjs";
 
 export const CHECKPOINTS = [
   { key: "strategy", label: "Playbook written", w: 5 },
@@ -92,6 +93,7 @@ async function loadBrandFacts(client, brand, root) {
   const playbook = playbookDestinations(brand.slug, root);
   const accounts = (await client.query(
     `SELECT sa."id", sa."destination", sa."accountName", sa."publishingMode", sa."externalAccountId", sa."tokenExpiresAt",
+            sa."updatedAt", sa."loginCheckedAt", sa."loginFailedAt",
             COALESCE((SELECT SUM(cr."postsPerWeek") FROM "CadenceRule" cr WHERE cr."socialAccountId" = sa."id" AND cr."active"), 0)::int AS "postsPerWeek",
             (SELECT COUNT(*) FROM "ScheduledPost" sp WHERE sp."socialAccountId" = sa."id" AND sp."generatedCaption" IS NOT NULL)::int AS "captionedPosts",
             (SELECT COUNT(*) FROM "ScheduledPost" sp WHERE sp."socialAccountId" = sa."id" AND sp."status" IN ('approved','queued','publishing','processing','published'))::int AS "approvedPosts",
@@ -103,6 +105,7 @@ async function loadBrandFacts(client, brand, root) {
        FROM "Asset" a CROSS JOIN LATERAL unnest(CASE WHEN cardinality(a."allowedDestinations") = 0 THEN $2::text[] ELSE a."allowedDestinations" END) d
       WHERE a."brandId" = $1 AND a."approvalStatus" = 'approved' AND a."ingestStatus" = 'ready' AND a."retiredAt" IS NULL
       GROUP BY d`, [brand.id, DESTINATIONS])).rows;
+  const failures = await loadPostFailures(client, brand.id);
   const readyBy = Object.fromEntries(ready.map((r) => [r.destination, r.n]));
   const milestones = (await client.query(
     `SELECT "brandId", "destination", "key", "value"::float AS "value", "note" FROM "PlatformMilestone"
@@ -131,7 +134,7 @@ async function loadBrandFacts(client, brand, root) {
     };
     const tokenExpiresAt = account.tokenExpiresAt ? new Date(account.tokenExpiresAt).toISOString() : null;
     return { destination, handle: facts.accountName, publishingMode: facts.publishingMode, readyAssets: facts.readyAssets,
-      tokenExpiresAt, ...profileStatus(facts), note: notes.join(" ") || null };
+      tokenExpiresAt, loginProblem: loginProblem(account, failures), ...profileStatus(facts), note: notes.join(" ") || null };
   });
 }
 
@@ -143,6 +146,7 @@ export async function connectionStatusFeed(connectDatabase, { root = defaultInte
   try {
     await ensureMilestoneTable(client);
     await ensureTokenExpiryColumn(client);
+    await ensureLoginCheckColumns(client);
     const brands = (await client.query(`SELECT "id", "slug", "name" FROM "Brand" WHERE "status" = 'active' AND "slug" <> $1 ORDER BY "name"`, [LIBRARY_SLUG])).rows;
     const out = [];
     for (const brand of brands) {

@@ -301,6 +301,19 @@ export async function collectMetrics({ dryRun = false, limit = METRICS_PER_TICK 
   return out;
 }
 
+/**
+ * Daily login check: claim-due-posts lists the accounts due (once a day, after 7 AM New York) and the dev API keeps the
+ * outcome for the warning banner. Runs inside the tick so no second process refreshes a login at the same moment.
+ */
+export async function checkLogins(destination, ids, probe, callApi = api) {
+  if (!ids?.length) return;
+  const results = [];
+  for (const id of ids) {
+    try { await probe(id); results.push({ id, ok: true }); } catch (error) { results.push({ id, ok: false, error: error?.message || "Login check failed" }); }
+  }
+  await callApi({ action: "record-login-checks", destination, results }).catch((error) => console.error("Login check not saved:", error?.message));
+}
+
 export async function publishingTick(deps = {}) {
   const { callApi = api, find = account, send = publish } = deps;
   const claimed = await callApi({ action: "claim-due-posts", destination: "mastodon", placements: PLACEMENTS, limit: POSTS_PER_TICK });
@@ -320,6 +333,10 @@ export async function publishingTick(deps = {}) {
     await callApi({ action: "finish-post", id: post.id, ...outcome });
     published.push({ id: post.id, ...outcome });
   }
+  await checkLogins("mastodon", claimed.loginChecks, async (id) => {
+    const me = await mastodon(await find(null, id), "GET", "/api/v1/accounts/verify_credentials");
+    if (!me.ok) throw new Error(`Mastodon login check failed: ${me.out.error || "HTTP " + me.status}`);
+  }, callApi);
   return { missed: claimed.missed, stuck: claimed.stuck, published };
 }
 
