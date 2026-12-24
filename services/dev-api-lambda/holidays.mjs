@@ -23,7 +23,10 @@ import { localDateTimeToUtc, ymdInTimeZone, addDaysToYmd } from "./planner-v2.mj
 // The pictures are `<brand>_xmas_<n>_4x5.jpg` in brands/<brand>/shared/image/holidays/christmas/4x5/.
 export const HOLIDAYS = {
   halloween: { name: "Halloween", month: 10, day: 31, match: "%halloween%", count: 3 },
-  christmas: { name: "Weihnachten", month: 12, day: 24, match: "%xmas%4x5%", count: 4, brands: ["solarmeister", "neckermann-strom"] }
+  christmas: { name: "Weihnachten", month: 12, day: 24, match: "%xmas%4x5%", count: 4, brands: ["solarmeister", "neckermann-strom"] },
+  // Dean's picks from the two brands' design pages (2026-12-24): 5 pictures and 10 videos over Dec 24-25, then two New Year pictures.
+  // Every draft has its own fixed time (`at`, German time), so the date below is only the page's label.
+  feiertage: { name: "Weihnachten & Neujahr", month: 12, day: 24, match: "%feiertage%4x5%", count: 17, brands: ["solarmeister", "neckermann-strom"] }
 };
 // Networks that take one photo with text today. LinkedIn, Pinterest, TikTok, YouTube and GMB are left out on purpose.
 export const HOLIDAY_DESTINATIONS = ["instagram", "facebook", "threads", "bluesky", "mastodon"];
@@ -85,7 +88,41 @@ export const CHRISTMAS_COPY = {
   ]
 };
 
+// [design, German local time, caption, hashtags]. w/n = picture (4:5 JPEG), v = 15 s video (9:16). `{team}` is the brand's sign-off.
+const FEIERTAGE_TEAM = { solarmeister: ["Ihr Team von SolarMeister", "SolarMeister"], "neckermann-strom": ["Ihr Team von Neckermann Strom", "NeckermannStrom"] };
+export const FEIERTAGE_PLAN = [
+  ["w02", "2026-12-24 08:00", "Frohe Weihnachten! Wärme, Licht und Zeit für die Menschen, die Ihnen wichtig sind. 🎄 {team}", ["FroheWeihnachten", "Weihnachten"]],
+  ["v01", "2026-12-24 10:00", "Frohe Weihnachten! Wir wünschen Ihnen und Ihrer Familie besinnliche Feiertage. 🎄 {team}", ["FroheWeihnachten", "Heiligabend"]],
+  ["w04", "2026-12-24 12:00", "Frohe Weihnachten! Herzlichen Dank für Ihr Vertrauen in diesem Jahr. Genießen Sie die Festtage! ✨ {team}", ["FroheWeihnachten", "Danke"]],
+  ["v02", "2026-12-24 14:00", "Fröhliche Weihnachten! Herzlichen Dank für Ihr Vertrauen in diesem Jahr. 🎁 {team}", ["FröhlicheWeihnachten", "Danke"]],
+  ["v03", "2026-12-24 16:00", "Besinnliche Feiertage! Wärme, Licht und Zeit für die Menschen, die Ihnen wichtig sind. 🌙 {team}", ["BesinnlicheFeiertage", "Heiligabend"]],
+  ["w05", "2026-12-24 18:00", "Einen schönen Heiligabend und frohe Weihnachten! ❄️ {team}", ["Heiligabend", "FroheWeihnachten"]],
+  ["v04", "2026-12-24 20:00", "Frohes Fest! Wir wünschen Ihnen und Ihrer Familie besinnliche Feiertage. ✨ {team}", ["FrohesFest", "Heiligabend"]],
+  ["v10", "2026-12-24 22:00", "Weihnachtsgrüße von Herzen! Ihnen und Ihrer Familie besinnliche Feiertage. 🎁 {team}", ["Weihnachtsgrüße", "Heiligabend"]],
+  ["w07", "2026-12-25 09:00", "Frohe Weihnachten! Herzlichen Dank für Ihr Vertrauen in diesem Jahr. 🎄 {team}", ["FroheWeihnachten", "Weihnachten"]],
+  ["v05", "2026-12-25 11:00", "Frohe Festtage! Herzlichen Dank für Ihr Vertrauen in diesem Jahr. ❄️ {team}", ["FroheFesttage", "Danke"]],
+  ["v06", "2026-12-25 13:00", "Stille Nacht: Wärme, Licht und Zeit für die Menschen, die Ihnen wichtig sind. 🌿 {team}", ["StilleNacht", "Weihnachten"]],
+  ["w10", "2026-12-25 15:00", "Ein kleiner Weihnachtsgruß für Sie: Genießen Sie die Festtage! 🎁 {team}", ["Weihnachtsgruß", "FroheWeihnachten"]],
+  ["v07", "2026-12-25 17:00", "Zeit für Weihnachten! Wir wünschen Ihnen und Ihrer Familie besinnliche Feiertage. 🎄 {team}", ["Weihnachtszeit", "FroheWeihnachten"]],
+  ["v08", "2026-12-25 19:00", "Warme Weihnachten! Herzlichen Dank für Ihr Vertrauen in diesem Jahr. ✨ {team}", ["WarmeWeihnachten", "Danke"]],
+  ["v09", "2026-12-25 21:00", "Frohe Weihnachten! Wärme, Licht und Zeit für die Menschen, die Ihnen wichtig sind. ☀️ {team}", ["FroheWeihnachten", "Weihnachten"]],
+  ["n04", "2027-01-01 00:00", "Guten Rutsch! Danke für Ihr Vertrauen. Auf ein starkes, sonniges und nachhaltiges Jahr! 🎆 {team}", ["GutenRutsch", "Silvester"]],
+  ["n02", "2027-01-01 08:00", "Frohes neues Jahr! Wir starten gemeinsam in ein Jahr voller grüner Ideen. 🌱 {team}", ["FrohesNeuesJahr", "Neujahr"]]
+];
+// One photo with text, or one video, on each holiday network.
+const VIDEO_PLACEMENT = { instagram: "reel", facebook: "reel", threads: "post", bluesky: "video", mastodon: "video" };
 export function seedDrafts(slug, key) {
+  if (key === "feiertage") {
+    const brand = FEIERTAGE_TEAM[slug];
+    if (!brand) return [];
+    return FEIERTAGE_PLAN.map(([design, at, caption, tags]) => {
+      const video = design.startsWith("v");
+      return {
+        id: `${key}-${design}`, status: "draft", caption: caption.replace("{team}", brand[0]), hashtags: [...tags, brand[1]],
+        kind: video ? "video" : "image", at, imageName: `${slug}_feiertage_${design}_${video ? "9x16.mp4" : "4x5.jpg"}`, assetId: null, postIds: []
+      };
+    });
+  }
   if (key === "christmas") {
     return (CHRISTMAS_COPY[slug] || []).map(([caption, hashtags], i) => ({
       id: `${key}-${i + 1}`, status: "draft", caption, hashtags,
@@ -126,6 +163,15 @@ export function holidayTimes(ymd, timeZone, now, draftIndex, destinations) {
   });
 }
 
+// Post times for a draft with its own time: every network at that minute, spread one minute apart. A time that passed
+// within the last day goes out soon instead (`late` = how many such drafts came before it, 40 minutes apart); older ones return null.
+export function fixedTimes(at, timeZone, now, late, count) {
+  const [ymd, hm] = at.split(" ");
+  let t = localDateTimeToUtc(ymd, hm, timeZone).getTime();
+  if (t < now.getTime() - 24 * 3600_000) return null;
+  if (t < now.getTime()) t = now.getTime() + (5 + late * 40) * 60000;
+  return Array.from({ length: count }, (_, i) => new Date(Math.floor(t / 60000 + i) * 60000));
+}
 const assetCard = (a) => a && ({ id: a.id, filename: a.filename, kind: a.kind, sourcePath: a.sourcePath, title: a.title, durationMs: a.durationMs });
 const ASSET_COLS = `"id","filename","kind",COALESCE("sourcePath","sourceUrl") AS "sourcePath","title","durationMs"`;
 // Pictures registered through the Claude/ChatGPT file-transfer tools stay "raw" (they do not advance the workflow); the publishers never look at ingestStatus, so an approved raw picture is fine here.
@@ -168,7 +214,7 @@ export async function holidayList(client, brand, body, now = new Date()) {
       drafts: drafts.map((d) => {
         const asset = (d.assetId && byId.get(d.assetId)) || byName.get(d.imageName) || null;
         return {
-          id: d.id, status: d.status, caption: d.caption, hashtags: d.hashtags || [], imageName: d.imageName,
+          id: d.id, status: d.status, caption: d.caption, hashtags: d.hashtags || [], imageName: d.imageName, kind: d.kind || "image", at: d.at || null,
           asset: assetCard(asset), imageReady: Boolean(asset),
           posts: (d.postIds || []).map((id) => postById.get(id)).filter(Boolean).map((p) => ({ id: p.id, status: p.status, destination: p.destination, accountName: p.accountName, scheduledFor: new Date(p.scheduledFor).toISOString() }))
         };
@@ -203,6 +249,7 @@ export const holidaySkip = (client, brand, body) => mutate(client, brand, body, 
 
 export const holidaySwap = (client, brand, body) => mutate(client, brand, body, async (d) => {
   if (!UUID.test(String(body.assetId || ""))) return bad("assetId is required");
+  if (d.kind === "video") return bad("This draft is a video; skip it instead of swapping in a picture", 409);
   const a = (await client.query(`SELECT "id" FROM "Asset" WHERE "id"=$1 AND "brandId"=$2 AND "kind"='image' AND ${READY}`, [body.assetId, brand.id])).rows[0];
   if (!a) return bad("That is not an approved, ready image of this brand", 404);
   d.assetId = a.id;
@@ -221,25 +268,29 @@ export async function holidayApprove(client, brand, body, now = new Date()) {
     `SELECT "id","destination","publishingMode" FROM "SocialAccount" WHERE "brandId"=$1 AND "status"='active' AND "externalAccountId" IS NOT NULL AND "destination" = ANY($2) ORDER BY "destination"`, [brand.id, HOLIDAY_DESTINATIONS])).rows;
   if (!accounts.length) return bad("This brand has no connected network for photo posts yet", 409);
   const date = holidayDate(key, now, tz);
-  const approved = [], waiting = [];
+  const approved = [], waiting = [], tooLate = [];
+  let late = 0;
   for (const d of targets) {
     let asset = null;
     if (UUID.test(String(d.assetId || ""))) asset = (await client.query(`SELECT "id" FROM "Asset" WHERE "id"=$1 AND "brandId"=$2 AND ${READY}`, [d.assetId, brand.id])).rows[0];
     else asset = (await client.query(`SELECT "id" FROM "Asset" WHERE "brandId"=$1 AND "filename"=$2 AND ${READY} LIMIT 1`, [brand.id, d.imageName])).rows[0];
     if (!asset) { waiting.push(d.id); continue; }
-    const times = holidayTimes(date, tz, now, drafts.filter((x) => x.status === "approved" || approved.includes(x.id)).length, accounts.map((a) => a.destination));
+    const fixed = d.at ? fixedTimes(d.at, tz, now, late, accounts.length) : undefined;
+    if (fixed === null) { tooLate.push(d.id); continue; }
+    if (fixed && localDateTimeToUtc(...d.at.split(" "), tz) < now) late++;
+    const times = fixed || holidayTimes(date, tz, now, drafts.filter((x) => x.status === "approved" || approved.includes(x.id)).length, accounts.map((a) => a.destination));
     const ids = [];
     for (let i = 0; i < accounts.length; i++) {
       const a = accounts[i];
       const r = await client.query(
         `INSERT INTO "ScheduledPost" ("brandId","socialAccountId","assetId","placement","scheduledFor","status","selectionReason","scoreBreakdown","publishingMode","generatedCaption","generatedHashtags","updatedAt")
-         VALUES ($1,$2,$3,'post',$4,'approved',$5,$6::jsonb,$7,$8,$9,CURRENT_TIMESTAMP) RETURNING "id"`,
+         VALUES ($1,$2,$3,$10,$4,'approved',$5,$6::jsonb,$7,$8,$9,CURRENT_TIMESTAMP) RETURNING "id"`,
         [brand.id, a.id, asset.id, times[i].toISOString(), `Holiday: ${HOLIDAYS[key].name}`,
-         JSON.stringify({ holiday: key, draftId: d.id, manual: true }), a.publishingMode || "auto", d.caption, d.hashtags || []]);
+         JSON.stringify({ holiday: key, draftId: d.id, manual: true }), a.publishingMode || "auto", d.caption, d.hashtags || [], d.kind === "video" ? VIDEO_PLACEMENT[a.destination] : "post"]);
       ids.push(r.rows[0].id);
     }
     d.status = "approved"; d.assetId = asset.id; d.postIds = ids; approved.push(d.id);
   }
   if (approved.length) await saveDrafts(client, brand, key, drafts);
-  return { code: 200, body: { ok: true, approved: approved.length, posts: approved.length * accounts.length, waitingForImage: waiting, date } };
+  return { code: 200, body: { ok: true, approved: approved.length, posts: approved.length * accounts.length, waitingForImage: waiting, tooLate, date } };
 }

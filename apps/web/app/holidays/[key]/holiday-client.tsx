@@ -75,6 +75,7 @@ export function HolidayClient({ holiday, holidayName, single, initial, names }: 
           <button className="cal-btn" onClick={() => setEditing(null)}>Cancel</button>
         </div>
       </> : <>
+        {d.at && !locked && <div className="muted">Goes out {d.at} (German time)</div>}
         <div>{d.caption}</div>
         {d.hashtags.length > 0 && <div className="muted">{d.hashtags.map((h) => `#${h}`).join(" ")}</div>}
       </>}
@@ -88,7 +89,7 @@ export function HolidayClient({ holiday, holidayName, single, initial, names }: 
           : <>
             <button className="cal-btn" disabled={isBusy || !d.imageReady || l.destinations.length === 0} title={!d.imageReady ? "Add the picture first" : undefined} onClick={() => void approve(l.brand, [d.id], id)}>Approve</button>
             <button className="cal-btn" disabled={isBusy} onClick={() => { setCaption(d.caption); setTags(d.hashtags.join(" ")); setEditing(id); setSwapping(null); }}>Edit</button>
-            <button className="cal-btn" disabled={isBusy} onClick={() => setSwapping(isSwapping ? null : id)}>Swap</button>
+            {d.kind !== "video" && <button className="cal-btn" disabled={isBusy} onClick={() => setSwapping(isSwapping ? null : id)}>Swap</button>}
             <button className="cal-btn" disabled={isBusy} onClick={() => void act(l.brand, "holiday-skip", { draftId: d.id }, id)}>Skip</button>
           </>}
       </div>}

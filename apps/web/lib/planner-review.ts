@@ -14,12 +14,13 @@ export const REVIEW_BRANDS = [...META_BRANDS, "reggaeland"];
 export const HOLIDAY_BRANDS = ["stashbox", "elettro", "solarmeister", "neckermann-strom", "weightlossdavie", "therasbox", "pianomusicsoothing"];
 export const HOLIDAYS = [
   { key: "halloween", name: "Halloween", label: "Oct 31" },
-  { key: "christmas", name: "Weihnachten", label: "Dec 24" }
+  { key: "christmas", name: "Weihnachten", label: "Dec 24" },
+  { key: "feiertage", name: "Weihnachten & Neujahr", label: "Dec 24 - Jan 1" }
 ];
 // Holidays that only some brands have pictures for (Christmas is German: SolarMeister and Neckermann Strom).
-export const HOLIDAY_ONLY_BRANDS: Record<string, string[]> = { christmas: ["solarmeister", "neckermann-strom"] };
+export const HOLIDAY_ONLY_BRANDS: Record<string, string[]> = { christmas: ["solarmeister", "neckermann-strom"], feiertage: ["solarmeister", "neckermann-strom"] };
 export type HolidayDraft = {
-  id: string; status: "draft" | "skipped" | "approved"; caption: string; hashtags: string[]; imageName: string; imageReady: boolean; asset: ReviewAsset | null;
+  id: string; status: "draft" | "skipped" | "approved"; caption: string; hashtags: string[]; imageName: string; imageReady: boolean; kind?: "image" | "video"; at?: string | null; asset: ReviewAsset | null;
   posts: Array<{ id: string; status: string; destination: string; accountName: string; scheduledFor: string }>;
 };
 export type HolidayList = { ok: boolean; error?: string; brand: string; holiday: string; name: string; date: string; timeZone: string; destinations: string[]; drafts: HolidayDraft[]; choices: ReviewAsset[] };
