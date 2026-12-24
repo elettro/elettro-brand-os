@@ -664,14 +664,52 @@ button:disabled {
 }
 
 .reconnect-banner-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
   border-radius: 10px;
   padding: 10px 14px;
   font-size: 13px;
 }
 
-.reconnect-banner-row a {
+.reconnect-banner-row a,
+.reconnect-banner-row button {
   color: inherit;
+  font: inherit;
   font-weight: 700;
+  text-decoration: underline;
+}
+
+.reconnect-banner-row button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.reconnect-banner-row .reconnect-banner-dismiss {
+  flex: none;
+  text-decoration: none;
+  opacity: .8;
+}
+
+.reconnect-banner-row p {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}
+
+/* Reconnect in the banner lands on a network's section on Connections: keep it clear of the sticky header and mark its cards. */
+.main > h2[id],
+#youtube {
+  scroll-margin-top: 80px;
+}
+
+#youtube:target > .card,
+.main > h2:target + p + .grid > .card,
+.main > h2:target + p + p + .grid > .card {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .test-post {
