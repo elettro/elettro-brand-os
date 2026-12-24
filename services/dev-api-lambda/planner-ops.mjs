@@ -3,6 +3,7 @@
 //   IAM-only (the YouTube upload worker calls these every 15 minutes):
 //     planner-tick     plan the next unplanned week, or a week the page asked to re-plan (one per call)
 //     claim-due-posts  hand out approved posts whose time has come, marked 'publishing'
+//     record-login-checks  what a worker found when it tested the logins claim-due-posts listed (login-health.mjs)
 //     finish-post      record the outcome: 'published' + a PublicationLedger row, or 'failed'
 import { weeklyChangesCheck } from "./planner-changes.mjs";
 import { withClient, loadBrand, weekWindow, approvePlannerWeek } from "./planner-v2-db.mjs";
@@ -12,6 +13,7 @@ import { keyMatches } from "./youtube-connect.mjs";
 import { PLANNABLE_DESTINATIONS } from "./publishing-formats.mjs";
 import { startPlanRun, planStatusOf, selfInvoke } from "./plan-runs.mjs";
 import { trackClaimedPosts } from "./link-tracking.mjs";
+import { dueLoginChecks, recordLoginChecks } from "./login-health.mjs";
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_POSTS_PER_WEEK = 200;
@@ -329,7 +331,12 @@ async function claimDuePosts(event, connectDatabase, json) {
       ...(destination === "youtube" ? { youtubeTags: youtubeTagsFor({ hashtags: p.hashtags || [], assetTags: assetTags || [],
         topic: assetTopic, sector, brandSlug: brands.get(brandId).slug, brandKeywords: brands.get(brandId).keywords }) } : {})
     }));
-    return json(200, { ok: true, missed, stuck, posts: out });
+    // Logins the worker should test in this tick (once a day, login-health.mjs). Never holds back a claimed post.
+    const loginChecks = await dueLoginChecks(client, destination).catch((error) => {
+      console.error("[claim-due-posts] login check list failed", error?.message);
+      return [];
+    });
+    return json(200, { ok: true, missed, stuck, posts: out, ...(loginChecks.length ? { loginChecks } : {}) });
   });
 }
 
@@ -408,6 +415,7 @@ export async function handlePlannerOps(event, connectDatabase, json, deps = {}) 
   if (event.action === "planner-tick") return plannerTick(connectDatabase, json, deps);
   if (event.action === "claim-due-posts") return claimDuePosts(event, connectDatabase, json);
   if (event.action === "requeue-failed") return requeueFailed(event, connectDatabase, json);
+  if (event.action === "record-login-checks") return recordLoginChecks(event, connectDatabase, json);
   if (event.action === "finish-post") return finishPost(event, connectDatabase, json);
   if (event.action === "gmb-mix") return gmbMix(event, connectDatabase, json);
   return json(400, { ok: false, error: "Unknown planner operation" });
