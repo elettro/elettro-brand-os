@@ -193,10 +193,20 @@ async function api(payload) {
   return { statusCode: out.statusCode, ...JSON.parse(out.body || "{}") };
 }
 
+// Secrets Manager reads can lag a write by a few seconds. The library re-reads the session for every request, so a lagging
+// read right after a refresh handed it the refresh token that had just been used; Bluesky answers "Refresh token replayed"
+// and kills the whole login (EOS-BUG-0010). Sessions written in the last few minutes are therefore served from memory. The
+// map is shared by every client in this process (keep-alive and publishing each build one) and entries lapse, so a warm
+// Lambda still picks up a login that was reconnected on the website.
+const RECENT_WRITE_MS = 5 * 60_000;
+const recentWrites = new Map();
+
 /** A NodeSavedSessionStore whose storage is the account's secret; see oauthClient. */
-export function secretSessionStore({ readSecret, writeSecret, now, changed }) {
+export function secretSessionStore({ readSecret, writeSecret, now, changed, recent = recentWrites }) {
   return {
     async get(did) {
+      const written = recent.get(did);
+      if (written && now().getTime() - written.at < RECENT_WRITE_MS) return written.session;
       const record = await readSecret(secretNameFor(did)).catch(() => null);
       return record?.session;
     },
@@ -205,9 +215,11 @@ export function secretSessionStore({ readSecret, writeSecret, now, changed }) {
       const record = await readSecret(SecretId).catch(() => ({}));
       const at = now();
       await writeSecret(SecretId, { ...record, did, session, refreshedAt: at.toISOString(), expiresAt: new Date(at.getTime() + REFRESH_WINDOW_MS).toISOString() });
+      recent.set(did, { session, at: at.getTime() });
       changed.add(did);
     },
     async del(did) {
+      recent.delete(did);
       const SecretId = secretNameFor(did);
       const record = await readSecret(SecretId).catch(() => null);
       // Revoked or rejected: keep the record (so the account shows as needing a reconnect) but drop the dead session.
@@ -428,7 +440,14 @@ export async function keepAlive(now = new Date(), deps = {}) {
   for (const SecretId of await names()) {
     const record = await read(SecretId);
     const label = record.handle || record.did;
-    if (record.revokedAt || !record.session) { accounts.push({ handle: label, refreshed: false, error: "needs reconnect" }); continue; }
+    if (record.revokedAt || !record.session) {
+      accounts.push({ handle: label, refreshed: false, error: "needs reconnect" });
+      // The Connections page only knows the saved date; end it so a dead login reads "Expired: reconnect" instead of "168d left".
+      if (record.did && record.revokedAt) {
+        await callApi({ action: "set-token-expiry", destination: "bluesky", externalAccountId: record.did, tokenExpiresAt: record.revokedAt }).catch(() => {});
+      }
+      continue;
+    }
     const issued = Date.parse(record.refreshedAt || record.connectedAt || "");
     if (Number.isFinite(issued) && now.getTime() - issued < KEEP_ALIVE_MS) { accounts.push({ handle: label, refreshed: false, expiresAt: record.expiresAt }); continue; }
     try {

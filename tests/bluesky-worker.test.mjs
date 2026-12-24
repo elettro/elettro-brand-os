@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   graphemeLength, postText, facetsFor, postRequest, requestFromPost, postUrl, secretNameFor, account,
-  publish, prepareImage, publishingTick, moveCountdowns, handler, IMAGE_BYTE_LIMIT, secretSessionStore, oauthClient, complianceProblems
+  publish, prepareImage, publishingTick, moveCountdowns, handler, IMAGE_BYTE_LIMIT, secretSessionStore, keepAlive, oauthClient, complianceProblems
 } from "../services/bluesky-lambda/index.mjs";
 
 const ROOT = "/1---elettro-brand-os/brands/stashbox/";
@@ -256,4 +256,33 @@ test("scheduled posts may carry one link and may not @mention anyone", () => {
   assert.throws(() => requestFromPost({ ...base, caption: "hey @friend.bsky.social" }), /@mention/);
   assert.throws(() => requestFromPost({ ...base, caption: "https://a.example https://b.example" }), /1 link/);
   assert.equal(requestFromPost({ ...base, caption: "Live Friday https://stashbox.band/live" }).kind, "images");
+});
+
+test("a lagging secret read right after a refresh never hands back the used refresh token (EOS-BUG-0010)", async () => {
+  const did = "did:plc:lag", id = secretNameFor(did);
+  const old = { did, session: { tokenSet: { refresh_token: "used" } } };
+  let stored = old, clock = Date.parse("2026-12-24T13:23:34Z");
+  const recent = new Map();
+  // Reads keep returning the pre-refresh secret, as Secrets Manager can for a few seconds.
+  const make = () => secretSessionStore({ readSecret: async (name) => { assert.equal(name, id); return old; }, writeSecret: async (_, r) => { stored = r; }, now: () => new Date(clock), changed: new Set(), recent });
+  const fresh = { tokenSet: { refresh_token: "next" } };
+  await make().set(did, fresh);
+  assert.deepEqual(stored.session, fresh);
+  assert.deepEqual(await make().get(did), fresh, "another client in the same process sees it too");
+  clock += 10 * 60_000;
+  assert.equal((await make().get(did)).tokenSet.refresh_token, "used", "later reads trust the secret again");
+  await make().set(did, fresh);
+  await make().del(did);
+  assert.equal((await make().get(did)).tokenSet.refresh_token, "used", "a deleted login is not served from memory");
+});
+
+test("keep-alive ends the countdown of a dead login so Connections stops saying Connected", async () => {
+  const calls = [];
+  const out = await keepAlive(new Date("2026-12-24T14:00:00Z"), {
+    names: async () => ["a"], getClient: async () => ({ client: {}, changed: new Set() }),
+    read: async () => ({ did: "did:plc:dead", handle: "@dead", revokedAt: "2026-12-12T19:38:37.000Z" }),
+    callApi: async (c) => { calls.push(c); return { ok: true }; }
+  });
+  assert.equal(out.accounts[0].error, "needs reconnect");
+  assert.deepEqual(calls, [{ action: "set-token-expiry", destination: "bluesky", externalAccountId: "did:plc:dead", tokenExpiresAt: "2026-12-12T19:38:37.000Z" }]);
 });

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-11",
+  "updated_at": "2026-12-24",
   "source_of_truth": "docs/bug-fix/",
   "workflow": "docs/bug-fix/AGENT_WORKFLOW.md",
   "bugs": [
@@ -241,6 +241,31 @@
       "record": "docs/bug-fix/fixed/EOS-BUG-0009.md",
       "symptom": "Opening a Claude upload link showed the Stashbox dashboard.",
       "future_repair": "Check the link host is os.elettro.com and /epe-upload is not server-redirecting."
+    },
+    {
+      "id": "EOS-BUG-0010",
+      "title": "Bluesky logins die every week or two while Connections still says Connected",
+      "status": "Fixed",
+      "verification": "Pending",
+      "severity": "High",
+      "area": "Publishing",
+      "environment": "DEV",
+      "reported_at": "2026-12-24",
+      "fixed_at": "2026-12-24",
+      "verified_at": null,
+      "root_cause": "A Secrets Manager read just after a token refresh can return the old session, so the used one-time refresh token was sent again and Bluesky cancelled the login; the Connections page only knows the saved date.",
+      "fix_summary": "Sessions written in the last 5 minutes are served from memory; the keep-alive ends the reconnect date of a dead login.",
+      "files_changed": [
+        "services/bluesky-lambda/index.mjs",
+        "tests/bluesky-worker.test.mjs"
+      ],
+      "commits": [
+        "branch fix/bluesky-token-replay"
+      ],
+      "related": [],
+      "record": "docs/bug-fix/fixed/EOS-BUG-0010.md",
+      "symptom": "Bluesky posts fail with 'No Bluesky account is connected' or 'Refresh token replayed' while /connections shows Connected.",
+      "future_repair": "Search the bluesky Lambda log for 'replayed' and 'needs reconnect', then reconnect the brand on /connections."
     }
   ]
 }
