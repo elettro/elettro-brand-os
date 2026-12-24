@@ -276,13 +276,15 @@ test("a lagging secret read right after a refresh never hands back the used refr
   assert.equal((await make().get(did)).tokenSet.refresh_token, "used", "a deleted login is not served from memory");
 });
 
-test("keep-alive ends the countdown of a dead login so Connections stops saying Connected", async () => {
-  const calls = [];
-  const out = await keepAlive(new Date("2026-12-24T14:00:00Z"), {
-    names: async () => ["a"], getClient: async () => ({ client: {}, changed: new Set() }),
-    read: async () => ({ did: "did:plc:dead", handle: "@dead", revokedAt: "2026-12-12T19:38:37.000Z" }),
-    callApi: async (c) => { calls.push(c); return { ok: true }; }
-  });
+test("a login that dies ends its reconnect countdown once; an already dead one is left alone", async () => {
+  const did = "did:plc:dead", changed = new Set(), calls = [];
+  let record = { did, session: { tokenSet: {} }, expiresAt: "2027-06-10T19:38:37.000Z" };
+  const store = secretSessionStore({ readSecret: async () => record, writeSecret: async (_, r) => { record = r; }, now: () => new Date("2026-12-12T19:38:37Z"), changed, recent: new Map() });
+  const callApi = async (c) => { calls.push(c); return { ok: true }; };
+  await store.del(did);
+  await moveCountdowns(changed, callApi, async () => record);
+  assert.deepEqual(calls, [{ action: "set-token-expiry", destination: "bluesky", externalAccountId: did, tokenExpiresAt: "2026-12-12T19:38:37.000Z" }]);
+  const out = await keepAlive(new Date("2026-12-24T14:00:00Z"), { names: async () => ["a"], getClient: async () => ({ client: {}, changed: new Set() }), read: async () => record, callApi });
   assert.equal(out.accounts[0].error, "needs reconnect");
-  assert.deepEqual(calls, [{ action: "set-token-expiry", destination: "bluesky", externalAccountId: "did:plc:dead", tokenExpiresAt: "2026-12-12T19:38:37.000Z" }]);
+  assert.equal(calls.length, 1, "the daily login check reads updatedAt, so no repeated touches");
 });

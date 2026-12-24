@@ -224,6 +224,7 @@ export function secretSessionStore({ readSecret, writeSecret, now, changed, rece
       const record = await readSecret(SecretId).catch(() => null);
       // Revoked or rejected: keep the record (so the account shows as needing a reconnect) but drop the dead session.
       if (record) await writeSecret(SecretId, { ...record, session: undefined, revokedAt: now().toISOString() });
+      changed.add(did);
     }
   };
 }
@@ -419,13 +420,16 @@ async function restoreSession(client, record) {
   }
 }
 
-// Moves the reconnect countdown for every login whose token the library just rotated.
+// Moves the reconnect countdown for every login whose token the library just rotated, and ends it for one that just died, so
+// Connections reads "Expired" instead of the old date. Only once per change: set-token-expiry also touches
+// SocialAccount.updatedAt, which the daily login check (dev-api login-health.mjs) reads as a reconnect.
 export async function moveCountdowns(changed, callApi = api, read = secretJson) {
   const moved = [];
   for (const did of changed) {
     const record = await read(secretNameFor(did)).catch(() => null);
-    if (!record?.expiresAt) continue;
-    const out = await callApi({ action: "set-token-expiry", destination: "bluesky", externalAccountId: did, tokenExpiresAt: record.expiresAt })
+    const tokenExpiresAt = record?.revokedAt || record?.expiresAt;
+    if (!tokenExpiresAt) continue;
+    const out = await callApi({ action: "set-token-expiry", destination: "bluesky", externalAccountId: did, tokenExpiresAt })
       .catch((error) => ({ ok: false, error: error?.message }));
     moved.push({ did, ok: Boolean(out.ok), ...(out.ok ? {} : { error: out.error || "set-token-expiry failed" }) });
   }
@@ -440,14 +444,7 @@ export async function keepAlive(now = new Date(), deps = {}) {
   for (const SecretId of await names()) {
     const record = await read(SecretId);
     const label = record.handle || record.did;
-    if (record.revokedAt || !record.session) {
-      accounts.push({ handle: label, refreshed: false, error: "needs reconnect" });
-      // The Connections page only knows the saved date; end it so a dead login reads "Expired: reconnect" instead of "168d left".
-      if (record.did && record.revokedAt) {
-        await callApi({ action: "set-token-expiry", destination: "bluesky", externalAccountId: record.did, tokenExpiresAt: record.revokedAt }).catch(() => {});
-      }
-      continue;
-    }
+    if (record.revokedAt || !record.session) { accounts.push({ handle: label, refreshed: false, error: "needs reconnect" }); continue; }
     const issued = Date.parse(record.refreshedAt || record.connectedAt || "");
     if (Number.isFinite(issued) && now.getTime() - issued < KEEP_ALIVE_MS) { accounts.push({ handle: label, refreshed: false, expiresAt: record.expiresAt }); continue; }
     try {

@@ -254,7 +254,7 @@
       "fixed_at": "2026-12-24",
       "verified_at": null,
       "root_cause": "A Secrets Manager read just after a token refresh can return the old session, so the used one-time refresh token was sent again and Bluesky cancelled the login; the Connections page only knows the saved date.",
-      "fix_summary": "Sessions written in the last 5 minutes are served from memory; the keep-alive ends the reconnect date of a dead login.",
+      "fix_summary": "Sessions written in the last 5 minutes are served from memory; a login that dies ends its reconnect date once.",
       "files_changed": [
         "services/bluesky-lambda/index.mjs",
         "tests/bluesky-worker.test.mjs"

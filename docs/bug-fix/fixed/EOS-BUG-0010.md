@@ -41,8 +41,8 @@ Ruled out: overlapping runs (exactly 96 invocations a day, one EventBridge rule,
 
 ## Fix
 
-`secretSessionStore` serves a session written in the last 5 minutes from memory. The keep-alive also ends the reconnect date of a
-dead login, so the page shows "Expired: reconnect to keep posting".
+`secretSessionStore` serves a session written in the last 5 minutes from memory. When a login dies its reconnect
+date ends once, so the page shows "Expired: reconnect to keep posting". PR 507's daily login check reads through the same store.
 
 ## Files changed
 
