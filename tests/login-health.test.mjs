@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { lastCheckTime, errorKind, loginProblem, recordLoginChecks } from "../services/dev-api-lambda/login-health.mjs";
 import { checkLogins, publishingTick } from "../services/bluesky-lambda/index.mjs";
 import { publishingTick as metaTick } from "../services/meta-lambda/index.mjs";
-import { bannerNotices, newestFailure } from "../apps/web/lib/token-expiry.ts";
+import { bannerNotices, newestFailure, withoutJustConnected } from "../apps/web/lib/token-expiry.ts";
 
 const json = (statusCode, body) => ({ statusCode, body });
 
@@ -111,4 +111,15 @@ test("See why finds the newest failed post of that network and format", () => {
   const f = { destination: "pinterest", placement: "carousel", since: null };
   assert.equal(newestFailure([post("2026-12-11"), post("2026-12-20"), post("2026-12-22", { placement: "pin" }), post("2026-12-23", { status: "approved" })], f).failureReason, "2026-12-20");
   assert.equal(newestFailure([], f), null);
+});
+
+test("a login reconnected a moment ago is not called dead by an older feed", () => {
+  const dead = (destination) => ({ destination, loginProblem: { kind: "login", since: null } });
+  const feed = (generatedAt) => ({ generatedAt, brands: [{ slug: "pianomusicsoothing", name: "Piano", profiles: [dead("facebook"), dead("instagram"), dead("tiktok")] }] });
+  const just = { brand: "pianomusicsoothing", network: "meta", at: Date.parse("2026-12-24T15:32:00Z") };
+  const shown = (f, j) => withoutJustConnected(bannerNotices(f), f, j).map((n) => n.network);
+  assert.deepEqual(shown(feed("2026-12-24T15:31:30Z"), just), ["TikTok"]);
+  assert.deepEqual(shown(feed("2026-12-24T15:32:30Z"), just), ["Facebook", "Instagram", "TikTok"]);
+  assert.deepEqual(shown(feed("2026-12-24T15:31:30Z"), { ...just, brand: "elettro" }), ["Facebook", "Instagram", "TikTok"]);
+  assert.deepEqual(shown(feed("2026-12-24T15:31:30Z"), null), ["Facebook", "Instagram", "TikTok"]);
 });
