@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handlePlannerReview } from "../services/dev-api-lambda/planner-review.mjs";
-import { seedDrafts, holidayDate, holidayTimes, HALLOWEEN_COPY, HOLIDAY_BRAND_SLUGS } from "../services/dev-api-lambda/holidays.mjs";
+import { seedDrafts, holidayDate, holidayTimes, fixedTimes, HALLOWEEN_COPY, HOLIDAY_BRAND_SLUGS } from "../services/dev-api-lambda/holidays.mjs";
 
 const json = (statusCode, body) => ({ statusCode, body });
 const KEY = "k".repeat(40);
@@ -117,4 +117,38 @@ test("holiday-list for Christmas asks for the brand's own xmas pictures", async 
   assert.equal(r.body.drafts.length, 4);
   const q = client.seen.find((s) => s.sql.includes('"filename" ILIKE'));
   assert.equal(q.params[1], "%xmas%4x5%");
+});
+
+test("feiertage: 5 pictures and 10 videos on Dec 24-25, two New Year pictures, none of the designs Dean ruled out", () => {
+  for (const slug of ["solarmeister", "neckermann-strom"]) {
+    const d = seedDrafts(slug, "feiertage");
+    assert.equal(d.length, 17);
+    assert.equal(d.filter((x) => x.kind === "video").length, 10);
+    assert.equal(d.filter((x) => /^2026-12-2[45] /.test(x.at)).length, 15);
+    assert.deepEqual(d.slice(15).map((x) => [x.id, x.at]), [["feiertage-n04", "2027-01-01 00:00"], ["feiertage-n02", "2027-01-01 08:00"]]);
+    for (const no of ["w01", "w03", "w06", "w08", "w09", "n03", "n10"]) assert.ok(!d.some((x) => x.id.endsWith(no)), no);
+    for (const x of d) { assert.ok(!/\b20\d\d\b/.test(x.caption)); assert.ok(x.caption.length + x.hashtags.join(" #").length + 3 <= 300, x.id); assert.ok(!x.caption.includes("{")); }
+  }
+  assert.deepEqual(seedDrafts("stashbox", "feiertage"), []);
+});
+
+test("a fixed time is German time; one that just passed goes out soon; an old one is refused", () => {
+  const now = new Date("2026-12-24T03:30:00Z");
+  assert.equal(fixedTimes("2027-01-01 00:00", "Europe/Berlin", now, 0, 1)[0].toISOString(), "2026-12-31T23:00:00.000Z");
+  assert.equal(fixedTimes("2026-12-24 08:00", "Europe/Berlin", now, 0, 2)[1].toISOString(), "2026-12-24T07:01:00.000Z");
+  assert.equal(fixedTimes("2026-12-24 04:00", "Europe/Berlin", now, 1, 1)[0].toISOString(), "2026-12-24T04:15:00.000Z");
+  assert.equal(fixedTimes("2026-12-22 08:00", "Europe/Berlin", now, 0, 1), null);
+});
+
+test("feiertage approve: a video becomes a Reel or video post, a picture stays a photo post", async () => {
+  process.env.CONNECTIONS_API_SHARED_SECRET = KEY;
+  const client = fakeClient("solarmeister", [
+    ['FROM "SocialAccount"', { rows: [{ id: "a1", destination: "bluesky" }, { id: "a2", destination: "instagram" }] }],
+    ['"filename"=$2', { rows: [{ id: ASSET }] }],
+    ['INSERT INTO "ScheduledPost"', { rows: [{ id: "00000000-0000-4000-8000-000000000001" }] }]
+  ]);
+  const r = await call({ action: "holiday-approve", brand: "solarmeister", key: "feiertage", draftIds: ["feiertage-w02", "feiertage-v01"] }, client, { now: new Date("2026-12-24T03:30:00Z") });
+  assert.equal(r.body.posts, 4, JSON.stringify(r.body));
+  const ins = client.seen.filter((q) => q.sql.includes('INSERT INTO "ScheduledPost"'));
+  assert.deepEqual(ins.map((q) => q.params[9]), ["post", "post", "video", "reel"]);
 });
