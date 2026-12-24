@@ -28,10 +28,13 @@ const FORMAT: Record<string, string> = { post: "photo ", carousel: "multi-photo 
 
 export type LoginProblem = { kind: "login" | "posts"; since: string | null; count?: number; placement?: string };
 export type BannerFeed = {
+  generatedAt?: string;
   brands?: Array<{ slug: string; name: string; profiles: Array<{ destination: string; tokenExpiresAt?: string | null; loginProblem?: LoginProblem | null }> }>;
 };
 /** href: where Reconnect goes. failing: posts keep failing, and the banner looks up the reason itself. */
 export type Notice = { key: string; network: string; brand: string; brandSlug: string; level: ExpiryLevel; text: string; href?: string; failing?: Failing };
+/** The page a connect flow just returned to: ?connected=…&network=…&brand=…, opened at `at`. */
+export type JustConnected = { brand: string; network: string; at: number };
 export type Failing = { destination: string; placement: string; since: string | null };
 
 /** The network's section on Connections (Facebook and Instagram share one login card). */
@@ -53,6 +56,12 @@ export function bannerNotices(feed: BannerFeed, now = Date.now()): Notice[] {
     const days = daysLeft(p.tokenExpiresAt as string, now);
     return [{ ...who, ...reconnect, level, text: `login expires in ${days} day${days === 1 ? "" : "s"}.` }];
   }));
+}
+
+/** The feed can be a minute old, so right after a reconnect it still calls that login dead; leave those warnings out until a newer one. */
+export function withoutJustConnected(notices: Notice[], feed: BannerFeed, just: JustConnected | null): Notice[] {
+  if (!just || Date.parse(feed.generatedAt || "") >= just.at) return notices;
+  return notices.filter((n) => !(n.brandSlug === just.brand && n.href?.endsWith(`#${just.network}`)));
 }
 
 type ListedPost = { destination: string; placement: string; status: string; scheduledFor: string; failureReason: string | null };

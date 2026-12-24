@@ -3,7 +3,7 @@
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { brandInView } from "@/components/brand-switcher";
-import { bannerNotices, newestFailure, DAY, type BannerFeed, type Notice } from "@/lib/token-expiry";
+import { bannerNotices, newestFailure, withoutJustConnected, DAY, type BannerFeed, type Notice } from "@/lib/token-expiry";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_BRAND_OS_API_BASE_URL || "https://zkjngy7rdd.execute-api.us-east-1.amazonaws.com";
 
@@ -28,10 +28,17 @@ export function ReconnectBanner() {
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   useEffect(() => {
-    fetch(`${apiBaseUrl}/status/connections`, { cache: "no-store" })
+    // A connect flow comes back with a full page load, so the address at this moment says what was just reconnected.
+    const q = new URLSearchParams(window.location.search);
+    const just = q.get("connected") && q.get("brand") && q.get("network") ? { brand: q.get("brand")!, network: q.get("network")!, at: Date.now() } : null;
+    const load = () => fetch(`${apiBaseUrl}/status/connections`, { cache: "no-store" })
       .then((r) => r.json() as Promise<BannerFeed>)
-      .then((feed) => setNotices(bannerNotices(feed)))
-      .catch(() => setNotices([]));
+      .then((feed) => setNotices(withoutJustConnected(bannerNotices(feed), feed, just)))
+      .catch(() => { /* keep what is shown; the next minute asks again */ });
+    load();
+    // Fixed logins drop off, and new problems show up, without a refresh.
+    const t = setInterval(() => { if (!document.hidden) load(); }, 60_000);
+    return () => clearInterval(t);
   }, []);
   // Same brand as the header dropdown: every brand's warnings on All Brands, only the picked brand's otherwise (Dean 2026-12-24).
   const { brandId } = brandInView(usePathname() || "/", useSearchParams().get("brand"));
