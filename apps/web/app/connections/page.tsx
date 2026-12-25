@@ -250,31 +250,6 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
       })}
     </div>
     </>}
-    {tiktokBrands.length > 0 && <>
-    <h2 id="tiktok" style={{ marginTop: 32 }}>TikTok</h2>
-    <p className="muted">Sign in to the brand&apos;s TikTok account when asked. Until TikTok approves the Elettro OS app, only sandbox target users can connect and posts go out private. A login lasts a year, so each one counts down to its reconnect date.</p>
-    <div className="grid" style={{ marginTop: 20 }}>
-      {tiktokBrands.map((b) => {
-        // A TikTok link always carries its reconnect date; without one the brand was disconnected.
-        const linked = tiktok[b.id]?.expiresAt ? tiktok[b.id] : undefined;
-        return (
-          <article className="card" key={b.id} inert={locked(b.id)} data-view-only={locked(b.id) || undefined}>
-            <div className="eyebrow">TikTok</div>
-            <h2>{b.name}</h2>
-            <p className="muted" style={{ margin: "0 0 12px" }}>
-              {linked ? <>● Connected · <b>{linked.handle}</b></> : "○ Not connected"}
-            </p>
-            <div className="connect-row">
-              <a className="status-chip" href={`/api/connections/tiktok/start?brand=${b.id}`}>{linked ? "Reconnect" : "Connect TikTok"}</a>
-              {linked?.expiresAt && <ReconnectCountdown expiresAt={linked.expiresAt} />}
-              {linked && <ConnectionDisconnect brand={b.id} network="tiktok" handle={linked.handle || "this account"} />}
-            </div>
-            {linked && <TiktokPost brand={b.id} />}
-          </article>
-        );
-      })}
-    </div>
-    </>}
     {pinterestBrands.length > 0 && <>
     <h2 id="pinterest" style={{ marginTop: 32 }}>Pinterest</h2>
     <p className="muted">Elettro and Stashbox share the Pinterest business account pinterest.com/elettro (Stashbox Pins go to the Stashbox board); SolarMeister has its own Pinterest business account (pinterest.com/solarmeistershop); Neckermann Strom has its own (de.pinterest.com/neckermannstrom). Connect each brand while logged into its account. While the Elettro OS app has Trial access, Pins it creates are visible only to that account. The login renews itself each time it is used; the countdown shows when it lapses if unused.</p>
@@ -341,28 +316,6 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
               </form>
             )}
             {linked && <LinkedInWriter brand={b.id} accountName={linked.handle || b.name} />}
-          </article>
-        );
-      })}
-    </div>
-    </>}
-    {snapchatBrands.length > 0 && <>
-    <h2 id="snapchat" style={{ marginTop: 32 }}>Snapchat</h2>
-    <p className="muted">Posts go to the brand&apos;s Snapchat Public Profile as Stories and Spotlight videos. Sign in with the Snapchat account that manages the Public Profile. Snap has to approve Elettro OS&apos;s app before this works, so until then the connect step may be refused.</p>
-    <div className="grid" style={{ marginTop: 20 }}>
-      {snapchatBrands.map((b) => {
-        const linked = snapchat[b.id];
-        return (
-          <article className="card" key={b.id} inert={locked(b.id)} data-view-only={locked(b.id) || undefined}>
-            <div className="eyebrow">Snapchat</div>
-            <h2>{b.name}</h2>
-            <p className="muted" style={{ margin: "0 0 12px" }}>
-              {linked ? <>● Connected · <b>{linked.handle}</b></> : "○ Not connected"}
-            </p>
-            <div className="connect-row">
-              <a className="status-chip" href={`/api/connections/snapchat/start?brand=${b.id}`}>{linked ? "Reconnect" : "Connect Snapchat"}</a>
-              {linked && <ConnectionDisconnect brand={b.id} network="snapchat" handle={linked.handle || "this account"} />}
-            </div>
           </article>
         );
       })}
@@ -470,8 +423,59 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
       })}
     </div>
     </>}
+    {/* Networks still waiting for the network's own app approval (Dean 2026-12-25). Move one back up once it is approved. */}
+    {(tiktokBrands.length > 0 || snapchatBrands.length > 0 || redditBrands.length > 0) && <section id="awaiting-approval" aria-labelledby="awaiting-approval-title" style={{ marginTop: 56, paddingTop: 28, borderTop: "2px solid var(--line)" }}>
+    <h2 id="awaiting-approval-title" style={{ margin: 0 }}>AWAITING APPROVAL</h2>
+    <p className="muted">These networks still have to approve the Elettro OS app before it can post publicly.</p>
+    {tiktokBrands.length > 0 && <>
+    <h3 id="tiktok" style={{ marginTop: 24 }}>TikTok</h3>
+    <p className="muted">Sign in to the brand&apos;s TikTok account when asked. Until TikTok approves the Elettro OS app, only sandbox target users can connect and posts go out private. A login lasts a year, so each one counts down to its reconnect date.</p>
+    <div className="grid" style={{ marginTop: 20 }}>
+      {tiktokBrands.map((b) => {
+        // A TikTok link always carries its reconnect date; without one the brand was disconnected.
+        const linked = tiktok[b.id]?.expiresAt ? tiktok[b.id] : undefined;
+        return (
+          <article className="card" key={b.id} inert={locked(b.id)} data-view-only={locked(b.id) || undefined}>
+            <div className="eyebrow">TikTok</div>
+            <h2>{b.name}</h2>
+            <p className="muted" style={{ margin: "0 0 12px" }}>
+              {linked ? <>● Connected · <b>{linked.handle}</b></> : "○ Not connected"}
+            </p>
+            <div className="connect-row">
+              <a className="status-chip" href={`/api/connections/tiktok/start?brand=${b.id}`}>{linked ? "Reconnect" : "Connect TikTok"}</a>
+              {linked?.expiresAt && <ReconnectCountdown expiresAt={linked.expiresAt} />}
+              {linked && <ConnectionDisconnect brand={b.id} network="tiktok" handle={linked.handle || "this account"} />}
+            </div>
+            {linked && <TiktokPost brand={b.id} />}
+          </article>
+        );
+      })}
+    </div>
+    </>}
+    {snapchatBrands.length > 0 && <>
+    <h3 id="snapchat" style={{ marginTop: 24 }}>Snapchat</h3>
+    <p className="muted">Posts go to the brand&apos;s Snapchat Public Profile as Stories and Spotlight videos. Sign in with the Snapchat account that manages the Public Profile. Snap has to approve Elettro OS&apos;s app before this works, so until then the connect step may be refused.</p>
+    <div className="grid" style={{ marginTop: 20 }}>
+      {snapchatBrands.map((b) => {
+        const linked = snapchat[b.id];
+        return (
+          <article className="card" key={b.id} inert={locked(b.id)} data-view-only={locked(b.id) || undefined}>
+            <div className="eyebrow">Snapchat</div>
+            <h2>{b.name}</h2>
+            <p className="muted" style={{ margin: "0 0 12px" }}>
+              {linked ? <>● Connected · <b>{linked.handle}</b></> : "○ Not connected"}
+            </p>
+            <div className="connect-row">
+              <a className="status-chip" href={`/api/connections/snapchat/start?brand=${b.id}`}>{linked ? "Reconnect" : "Connect Snapchat"}</a>
+              {linked && <ConnectionDisconnect brand={b.id} network="snapchat" handle={linked.handle || "this account"} />}
+            </div>
+          </article>
+        );
+      })}
+    </div>
+    </>}
     {redditBrands.length > 0 && <>
-    <h2 id="reddit" style={{ marginTop: 32 }}>Reddit</h2>
+    <h3 id="reddit" style={{ marginTop: 24 }}>Reddit</h3>
     <p className="muted">Each brand posts from its own Reddit account. Sign in to Reddit with the brand&apos;s account when Reddit asks (not your own). Reddit needs to approve the Elettro OS app first, so Connect only works once that approval has arrived. The test post goes to the brand&apos;s own profile unless you type a subreddit you control; nothing is scheduled to Reddit yet.</p>
     {network === "reddit" && posted && !(inView("stashbox") && locked("stashbox") && (!brand || brand === "stashbox")) && <p className="card" style={{ marginTop: 16 }}>Posted to Reddit. <a href={posted} target="_blank" rel="noreferrer">See the post</a></p>}
     {network === "reddit" && error && <p className="card" style={{ marginTop: 16 }}>Reddit: {error}</p>}
@@ -505,5 +509,6 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
       })}
     </div>
     </>}
+    </section>}
   </main>;
 }
