@@ -2,6 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { needsRefresh, refreshRecord, refreshAll, pinFromPost, boardId, boardNameFor, publish, pinterest } from "../services/pinterest-lambda/index.mjs";
 
+import { createRequire } from "node:module";
+import { commonShape, matchShapes } from "../services/pinterest-lambda/carousel-images.mjs";
+
+// sharp is a dependency of the worker, not of the repo root.
+const sharp = createRequire(new URL("../services/pinterest-lambda/index.mjs", import.meta.url))("sharp");
+const picture = (width, height, background = "#cc2200") => sharp({ create: { width, height, channels: 3, background } }).jpeg().toBuffer();
+
 const NOW = new Date("2026-10-21T00:00:00Z");
 const days = (n) => new Date(NOW.getTime() + n * 86_400_000).toISOString();
 
@@ -121,7 +128,7 @@ test("a carousel Pin is one Pin with a multiple_image_urls source, links on each
     if (method === "POST" && path === "/pins") { pins.push(body); return { id: "777" }; }
     throw new Error("unexpected " + method + " " + path);
   };
-  const out = await publish({ accessToken: "a" }, carouselPost(), { call, link: async (p) => "https://dl/" + p.split("/").pop() });
+  const out = await publish({ accessToken: "a" }, carouselPost(), { call, link: async (p) => "https://dl/" + p.split("/").pop(), fetchImage: async () => picture(800, 1000) });
   assert.equal(out.url, "https://www.pinterest.com/pin/777/");
   assert.equal(pins.length, 1);
   assert.deepEqual(pins[0].media_source, { source_type: "multiple_image_urls", index: 0,
@@ -132,4 +139,50 @@ test("a carousel Pin is one Pin with a multiple_image_urls source, links on each
 test("a pinner-data refusal explains the Business account fix", async () => {
   const call = async () => ({ status: 403, ok: false, json: async () => ({ code: 6410, message: "Your application does not have access to read pinner data." }) });
   await assert.rejects(pinterest("t", "GET", "/boards?page_size=100", undefined, call), /not a Pinterest Business account/);
+});
+
+test("a carousel with mixed image shapes is redrawn to one shape instead of being refused by Pinterest", async () => {
+  // One 4:5, one square, one that is almost 4:5.
+  const files = { "img0.jpg": await picture(1080, 1350), "img1.jpg": await picture(1080, 1080), "img2.jpg": await picture(1122, 1402) };
+  const pins = [];
+  const call = async (method, path, body) => {
+    if (method === "GET") return { items: [{ id: "b1", name: "Stashbox" }] };
+    pins.push(body); return { id: "778" };
+  };
+  await publish({ accessToken: "a" }, carouselPost(), { call, link: async (p) => p.split("/").pop(), fetchImage: async (url) => files[url] });
+  const { source_type, items } = pins[0].media_source;
+  assert.equal(source_type, "multiple_image_base64");
+  assert.equal(items.length, 3);
+  for (const item of items) {
+    assert.deepEqual([item.content_type, item.link], ["image/jpeg", "https://stashbox.ai"]);
+    const meta = await sharp(Buffer.from(item.data, "base64")).metadata();
+    assert.deepEqual([meta.format, meta.width, meta.height], ["jpeg", 1200, 1500]);
+  }
+});
+
+test("the shape most slides share wins, a tie goes to the lead", () => {
+  const tall = { width: 1080, height: 1350 }, square = { width: 1000, height: 1000 };
+  assert.equal(commonShape([square, tall, tall]), tall);
+  assert.equal(commonShape([square, tall]), square);
+});
+
+test("images that already match are left alone; a photo stored sideways is turned upright", async () => {
+  assert.equal(await matchShapes([await picture(800, 1000), await picture(400, 500)]), null);
+  const sideways = await sharp({ create: { width: 1000, height: 800, channels: 3, background: "#00aa00" } }).withMetadata({ orientation: 6 }).jpeg().toBuffer();
+  const out = await matchShapes([sideways, await picture(800, 1000)]);
+  const metas = await Promise.all(out.map((b) => sharp(b).metadata()));
+  assert.deepEqual(metas.map((m) => [m.width, m.height]), [[1200, 1500], [1200, 1500]]);
+});
+
+test("a padded slide keeps the whole picture visible and transparent areas turn white, not black", async () => {
+  // Square with a blue left edge: trimming it to 4:5 would cut the edge off.
+  const blue = await sharp({ create: { width: 60, height: 1000, channels: 3, background: "#0000ff" } }).png().toBuffer();
+  const square = await sharp({ create: { width: 1000, height: 1000, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+    .composite([{ input: blue, left: 0, top: 0 }]).png().toBuffer();
+  const [, out] = await matchShapes([await picture(800, 1000), square]);
+  const { data, info } = await sharp(out).raw().toBuffer({ resolveWithObject: true });
+  const at = (x, y) => [...data.subarray((y * info.width + x) * info.channels, (y * info.width + x) * info.channels + 3)];
+  const [r, , b] = at(20, 750);
+  assert.ok(b > 200 && r < 60, "left edge is still there");
+  assert.ok(at(600, 750).every((v) => v > 240), "transparent centre is white");
 });

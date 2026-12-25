@@ -1,6 +1,7 @@
 import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand, PutSecretValueCommand } from "@aws-sdk/client-secrets-manager";
 import { LambdaClient, InvokeCommand } from "@aws-sdk/client-lambda";
 import { collectForPin, compareSnapshot, postsToVerify } from "./metrics.mjs";
+import { matchShapes } from "./carousel-images.mjs";
 
 // Pinterest worker for Elettro OS. Runs outside the VPC (it needs api.pinterest.com) and is only
 // invoked directly through IAM: no HTTP route points at it. Ways in:
@@ -12,7 +13,8 @@ import { collectForPin, compareSnapshot, postsToVerify } from "./metrics.mjs";
 // board (BOARDS, created on first use). Images go up by URL (a 4-hour Dropbox link Pinterest
 // fetches); videos are copied from Dropbox into Pinterest's upload form, processed, then pinned.
 // A carousel Pin (placement "carousel", 2-5 images) is one Pin with media_source multiple_image_urls; the
-// planner's claim-due-posts only hands carousels to a worker that asks for them.
+// planner's claim-due-posts only hands carousels to a worker that asks for them. Images of different shapes are redrawn
+// to one shape first and sent as multiple_image_base64, because Pinterest refuses mixed ratios.
 // Access tokens last 30 days. With continuous refresh, each renewal also returns a new refresh
 // token, so an account that keeps posting never needs reconnecting.
 
@@ -236,6 +238,12 @@ async function dropboxLink(path) {
   return (await response.json()).link;
 }
 
+async function download(url) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(60000) });
+  if (!response.ok) throw new Error(`Dropbox download failed (HTTP ${response.status})`);
+  return Buffer.from(await response.arrayBuffer());
+}
+
 // Register the video, copy it from Dropbox into Pinterest's upload form, wait until processing succeeded.
 async function uploadVideo(call, dropboxPath, filename, deps = {}) {
   const { link = dropboxLink, wait = (ms) => new Promise((r) => setTimeout(r, ms)), pollMs = POLL_MS, limitMs = POLL_LIMIT_MS } = deps;
@@ -257,14 +265,18 @@ async function uploadVideo(call, dropboxPath, filename, deps = {}) {
 }
 
 export async function publish(record, post, deps = {}) {
-  const { call = (method, path, body) => pinterest(record.accessToken, method, path, body), link = dropboxLink, upload = uploadVideo } = deps;
+  const { call = (method, path, body) => pinterest(record.accessToken, method, path, body), link = dropboxLink, upload = uploadVideo, fetchImage = download } = deps;
   const pin = pinFromPost(post);
   const board = await boardId(call, post.brand);
   if (pin.kind === "carousel") {
-    const items = [];
-    for (const path of pin.slidePaths) items.push({ url: await link(path), ...(pin.link ? { link: pin.link } : {}) });
+    const urls = await Promise.all(pin.slidePaths.map((path) => link(path)));
+    const redrawn = await matchShapes(await Promise.all(urls.map((url) => fetchImage(url))));
+    const slideLink = pin.link ? { link: pin.link } : {};
+    const media_source = redrawn
+      ? { source_type: "multiple_image_base64", items: redrawn.map((data) => ({ content_type: "image/jpeg", data: data.toString("base64"), ...slideLink })), index: 0 }
+      : { source_type: "multiple_image_urls", items: urls.map((url) => ({ url, ...slideLink })), index: 0 };
     const created = await call("POST", "/pins", {
-      board_id: board, title: pin.title, description: pin.description, media_source: { source_type: "multiple_image_urls", items, index: 0 }
+      board_id: board, title: pin.title, description: pin.description, media_source
     });
     if (!created.id) throw new Error("Pinterest returned no Pin id");
     return { pinId: created.id, url: `https://www.pinterest.com/pin/${created.id}/`, boardId: board };
