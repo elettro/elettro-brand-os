@@ -5,8 +5,8 @@ Severity: Medium
 Area: Publishing
 Environment: DEV
 Date reported: 2026-12-25 (first noticed 2026-12-10)
-Date fixed: 2026-12-25 (code; not live until the pinterest Lambda is uploaded)
-Date verified:
+Date fixed: 2026-12-25 (live the same day)
+Date verified: 2026-12-25
 Reported by: Dean
 
 ## Symptom
@@ -42,4 +42,5 @@ share: nearly equal shapes are trimmed, others keep the whole picture on a blurr
 
 ## Verification
 
-Unit tests with real images. Not verified live: needs the Lambda upload and one mixed-shape carousel published.
+Unit tests with real images. Live 2026-12-25: carousels of Elettro, SolarMeister and Neckermann Strom published. The Elettro Pin
+(127297126965517860) is 844x1500, the size only the redraw produces, so the new path ran. The failed Pins were not resent.

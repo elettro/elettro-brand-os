@@ -271,13 +271,13 @@
       "id": "EOS-BUG-0011",
       "title": "Pinterest carousels fail when their images have different shapes",
       "status": "Fixed",
-      "verification": "Pending",
+      "verification": "Verified",
       "severity": "Medium",
       "area": "Publishing",
       "environment": "DEV",
       "reported_at": "2026-12-25",
       "fixed_at": "2026-12-25",
-      "verified_at": null,
+      "verified_at": "2026-12-25",
       "root_cause": "Pinterest requires one width/height ratio across a carousel; the planner mixes shapes and the worker sent the files unchanged.",
       "fix_summary": "The worker redraws mixed-shape slides to the shape most of them share before posting.",
       "files_changed": [
@@ -288,7 +288,7 @@
         "tests/pinterest-worker.test.mjs"
       ],
       "commits": [
-        "branch fix/pinterest-matching-shapes"
+        "PR #512"
       ],
       "related": [],
       "record": "docs/bug-fix/fixed/EOS-BUG-0011.md",
