@@ -4,6 +4,7 @@ Newest first. Records live in `open/` and `fixed/`; the machine-readable copy is
 
 | ID | Title | Area | Severity | Status | Verified |
 |---|---|---|---|---|---|
+| [EOS-BUG-0011](fixed/EOS-BUG-0011.md) | Pinterest carousels fail when their images have different shapes | Publishing | Medium | Fixed | No (needs the Lambda upload) |
 | [EOS-BUG-0010](fixed/EOS-BUG-0010.md) | Bluesky logins die every week or two while Connections still says Connected | Publishing | High | Fixed | No (live 2026-12-24; needs reconnects) |
 | [EOS-BUG-0009](fixed/EOS-BUG-0009.md) | Claude upload link lands on the dashboard instead of the Upload page | Auth/Access | Medium | Fixed | No |
 | [EOS-BUG-0008](fixed/EOS-BUG-0008.md) | Product carousels mixed other products' images | Review/Planner | Medium | Fixed | No |
@@ -17,4 +18,4 @@ Newest first. Records live in `open/` and `fixed/`; the machine-readable copy is
 
 ## Next ID
 
-EOS-BUG-0011
+EOS-BUG-0012

@@ -25,10 +25,14 @@ jobs:
           node-version: "24"
 
       - name: Check syntax
-        run: node --check index.mjs && node --check metrics.mjs
+        run: node --check index.mjs && node --check metrics.mjs && node --check carousel-images.mjs
+
+      # Installed on the Linux runner so `sharp` brings its Linux x64 build (same as the Bluesky Lambda).
+      - name: Install production dependencies
+        run: npm install --omit=dev --workspaces=false
 
       - name: Package Lambda
-        run: zip -r elettro-brand-os-dev-pinterest.zip index.mjs metrics.mjs package.json
+        run: zip -qr elettro-brand-os-dev-pinterest.zip index.mjs metrics.mjs carousel-images.mjs package.json node_modules
 
       - name: Upload Lambda package
         uses: actions/upload-artifact@v4

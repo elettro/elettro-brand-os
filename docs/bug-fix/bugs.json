@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-24",
+  "updated_at": "2026-12-25",
   "source_of_truth": "docs/bug-fix/",
   "workflow": "docs/bug-fix/AGENT_WORKFLOW.md",
   "bugs": [
@@ -266,6 +266,34 @@
       "record": "docs/bug-fix/fixed/EOS-BUG-0010.md",
       "symptom": "Bluesky posts fail with 'No Bluesky account is connected' or 'Refresh token replayed' while /connections shows Connected.",
       "future_repair": "Search the bluesky Lambda log for 'replayed' and 'needs reconnect', then reconnect the brand on /connections."
+    },
+    {
+      "id": "EOS-BUG-0011",
+      "title": "Pinterest carousels fail when their images have different shapes",
+      "status": "Fixed",
+      "verification": "Pending",
+      "severity": "Medium",
+      "area": "Publishing",
+      "environment": "DEV",
+      "reported_at": "2026-12-25",
+      "fixed_at": "2026-12-25",
+      "verified_at": null,
+      "root_cause": "Pinterest requires one width/height ratio across a carousel; the planner mixes shapes and the worker sent the files unchanged.",
+      "fix_summary": "The worker redraws mixed-shape slides to the shape most of them share before posting.",
+      "files_changed": [
+        "services/pinterest-lambda/carousel-images.mjs",
+        "services/pinterest-lambda/index.mjs",
+        "services/pinterest-lambda/package.json",
+        ".github/workflows/build-pinterest-lambda.yml",
+        "tests/pinterest-worker.test.mjs"
+      ],
+      "commits": [
+        "branch fix/pinterest-matching-shapes"
+      ],
+      "related": [],
+      "record": "docs/bug-fix/fixed/EOS-BUG-0011.md",
+      "symptom": "Multi-photo Pins fail with 'Images must have the same width/height ratios'.",
+      "future_repair": "Check the pinterest Lambda holds carousel-images.mjs and node_modules/sharp, and has at least 1024 MB memory."
     }
   ]
 }
