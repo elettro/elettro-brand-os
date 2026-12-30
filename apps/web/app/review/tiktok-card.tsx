@@ -46,23 +46,26 @@ function VideoPreview({ brand, assetId }: { brand: string; assetId: string }) {
   </div>;
 }
 
-export function TiktokCard({ post, creator, creatorError, busy, onApprove, actionLabel, preview, everyPost }: {
+export function TiktokCard({ post, creator, creatorError, busy, onApprove, actionLabel, preview, everyPost, prefill = false }: {
   post: TiktokCardPost; creator: TiktokCreator | null; creatorError: string | null; busy: boolean;
   onApprove: (settings: TiktokSettings & { disclose: boolean }) => void; actionLabel?: string;
   // Single posts pass their brand and video so the card can play it; the week's shared card has no single video.
   preview?: { brand: string; assetId: string };
   // The set-once card: the choices are saved for every TikTok post of the brand.
   everyPost?: boolean;
+  // Dean's own brands (2026-12-30): with nothing saved yet, comments, Duet, Stitch, Disclose and Your brand start ticked.
+  // Who can view is always picked by hand. Outside client brands start with everything off.
+  prefill?: boolean;
 }) {
   const saved = post.tiktok;
   // The approver chooses: post it live now (Direct Post) or send it to their TikTok drafts to finish in TikTok.
   const [sendTo, setSendTo] = useState<"live" | "draft">(saved?.sendTo === "draft" ? "draft" : "live");
   const [privacyLevel, setPrivacy] = useState(saved?.privacyLevel || "");
-  const [allowComment, setComment] = useState(saved?.allowComment ?? false);
-  const [allowDuet, setDuet] = useState(saved?.allowDuet ?? false);
-  const [allowStitch, setStitch] = useState(saved?.allowStitch ?? false);
-  const [disclose, setDisclose] = useState(Boolean(saved?.yourBrand || saved?.brandedContent));
-  const [yourBrand, setYourBrand] = useState(saved?.yourBrand ?? false);
+  const [allowComment, setComment] = useState(saved?.allowComment ?? prefill);
+  const [allowDuet, setDuet] = useState(saved?.allowDuet ?? prefill);
+  const [allowStitch, setStitch] = useState(saved?.allowStitch ?? prefill);
+  const [disclose, setDisclose] = useState(saved ? Boolean(saved.yourBrand || saved.brandedContent) : prefill);
+  const [yourBrand, setYourBrand] = useState(saved?.yourBrand ?? prefill);
   const [brandedContent, setBranded] = useState(saved?.brandedContent ?? false);
 
   if (creatorError) return <p className="review-warn">TikTok account unavailable: {creatorError}</p>;
