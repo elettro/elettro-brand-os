@@ -39,8 +39,9 @@ TikTok approved the Direct Post audit (per Dean, 2026-12-30). Scheduled posts no
 - Review shows **TikTok settings for every post**: the brand picks once, `Brand.settings.tiktokDefaults` keeps it, and every
   TikTok post gets it when approved (`services/dev-api-lambda/tiktok-defaults.mjs`). Changing it updates unsent posts that
   used the saved settings, not posts with their own.
-- Who can view is never pre-picked. Comments, Duet, Stitch, Disclose video content and Your brand start ticked for every brand
-  except Neckermann Strom (Dean, 2026-12-30), although the guidelines say interactions and disclosure should be off by default. TikTok's content-sharing guidelines still say "Users must manually select the privacy status from
+- Everyone, comments, Duet, Stitch, Disclose video content and Your brand start chosen for every brand except Neckermann Strom
+  (Dean, 2026-12-30), although the guidelines say there should be no defaults. No "Everyone" in the menu means the TikTok
+  account is private: TikTok then offers only Followers, Friends and Only me. Turn off Private account in the TikTok app. TikTok's content-sharing guidelines still say "Users must manually select the privacy status from
   a dropdown and there should be no default value" (checked 2026-12-30); reusing a saved choice on later posts is Dean's
   decision, not something the guidelines spell out as allowed.
 - Neckermann Strom keeps per-post approval, because that is what the approved audit describes for the outside client.
