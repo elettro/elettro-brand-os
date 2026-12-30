@@ -21,8 +21,8 @@ const NETWORK: Record<string, string> = {
 const STATUS: Record<PublishingFormat["status"], string> = {
   live: "Manually approved, set to auto-publish", planning: "planned only", review: "awaiting app review", integration: "awaiting integration"
 };
-// YouTube leads the posts-per-day list and Google Business follows, Bluesky and then Snapchat come last; every other network keeps the API order (the sort is stable).
-const FIRST = ["youtube", "gmb"];
+// TikTok leads the posts-per-day list (Dean, 2026-12-30), then YouTube and Google Business; Bluesky and then Snapchat come last; every other network keeps the API order (the sort is stable).
+const FIRST = ["tiktok", "youtube", "gmb"];
 // Bluesky (Dean, 2026-10-29), then Snapchat at the very bottom while Snap has not approved the app (Dean, 2026-12-30).
 const LAST = ["bluesky", "snapchat"];
 // Networks not offered on Review for now (none; X was hidden until its publisher was built, 2026-11-06).
