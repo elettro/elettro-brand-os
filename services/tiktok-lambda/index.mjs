@@ -173,19 +173,49 @@ async function tiktok(path, accessToken, body) {
   return out.data || {};
 }
 
-// The token record for a brand (manual posts) or an open_id (planner posts), renewed first when
+// A brand can have more than one stored login: a reconnect can bring a new open_id, and the old record stays behind
+// (EOS-BUG-0012). Newest connection first, disconnected ones left out.
+export function brandLogins(entries, brand) {
+  return entries
+    .filter(({ record }) => record.brand === brand && !record.revokedAt)
+    .sort((a, b) => (Date.parse(b.record.connectedAt) || 0) - (Date.parse(a.record.connectedAt) || 0));
+}
+
+// The first login that TikTok still accepts. Only a dead login moves on to the next one; a network error is not a dead login.
+export async function firstWorkingLogin(entries, renew) {
+  let dead;
+  for (const entry of entries) {
+    try { return await renew(entry); } catch (error) {
+      if (!DEAD_LOGIN.test(String(error?.message || ""))) throw error;
+      dead ||= error;
+    }
+  }
+  if (dead) throw dead;
+  return null;
+}
+
+async function tokenRecords(names) {
+  const entries = [];
+  for (const SecretId of names) entries.push({ SecretId, record: await secretJson(SecretId) });
+  return entries;
+}
+
+async function renewIfNeeded({ SecretId, record }) {
+  if (!needsRefresh(record)) return record;
+  const next = await refreshRecord(record, await secretJson(APP_SECRET));
+  await secrets.send(new PutSecretValueCommand({ SecretId, SecretString: JSON.stringify(next) }));
+  return next;
+}
+
+// The token record for a brand (manual posts, account settings) or an open_id (planner posts), renewed first when
 // it is close to expiring.
 async function brandAccount(brand, openId) {
   const names = await tokenSecretNames();
-  for (const SecretId of openId ? names.filter((n) => n === TOKEN_PREFIX + openId) : names) {
-    let record = await secretJson(SecretId);
-    if (record.revokedAt || (!openId && record.brand !== brand)) continue;
-    if (needsRefresh(record)) {
-      record = await refreshRecord(record, await secretJson(APP_SECRET));
-      await secrets.send(new PutSecretValueCommand({ SecretId, SecretString: JSON.stringify(record) }));
-    }
-    return record;
-  }
+  const entries = openId
+    ? (await tokenRecords(names.filter((n) => n === TOKEN_PREFIX + openId))).filter(({ record }) => !record.revokedAt)
+    : brandLogins(await tokenRecords(names), brand);
+  const account = await firstWorkingLogin(entries, renewIfNeeded);
+  if (account) return account;
   throw new Error(`No TikTok account is connected for ${openId || brand}`);
 }
 
@@ -303,18 +333,21 @@ export async function revokeTokens(record, app, { refresh = refreshRecord, revok
   }
 }
 
+// Disconnect covers every stored login of the brand, so an old dead record can't hide a working one.
 async function revokeBrand(brand) {
   const app = await secretJson(APP_SECRET);
-  for (const SecretId of await tokenSecretNames()) {
-    const record = await secretJson(SecretId);
-    if (record.brand !== brand || record.revokedAt) continue;
-    const { alreadyInvalid } = await revokeTokens(record, app);
+  const entries = brandLogins(await tokenRecords(await tokenSecretNames()), brand);
+  if (!entries.length) return { revoked: false, note: `No connected TikTok account for ${brand}` };
+  let alreadyInvalid = true;
+  for (const { SecretId, record } of entries) {
+    const outcome = await revokeTokens(record, app);
+    alreadyInvalid &&= outcome.alreadyInvalid;
     await secrets.send(new PutSecretValueCommand({ SecretId, SecretString: JSON.stringify({
       openId: record.openId, username: record.username, brand, revokedAt: new Date().toISOString()
     }) }));
-    return { handle: record.username ? "@" + record.username : record.openId, revoked: true, alreadyInvalid };
   }
-  return { revoked: false, note: `No connected TikTok account for ${brand}` };
+  const { record } = entries[0];
+  return { handle: record.username ? "@" + record.username : record.openId, revoked: true, alreadyInvalid };
 }
 
 async function creatorInfo(brand) {
