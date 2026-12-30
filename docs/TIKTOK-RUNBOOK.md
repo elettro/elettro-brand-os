@@ -30,7 +30,22 @@ Role inline policies: `tiktok-worker-secrets` (read tiktok-oauth, tiktok/*, drop
 `tiktok-worker-planner` (invoke `elettro-brand-os-dev-api`). The Amplify compute role has `tiktok-connect-oauth`
 (read tiktok-oauth) and `tiktok-creator-info` (invoke the worker).
 
-## Sandbox rules (until TikTok approves the app)
+## Set-once settings and public posting (2026-12-30)
+
+TikTok approved the Direct Post audit (per Dean, 2026-12-30). Scheduled posts now go out live: the worker's
+`TIKTOK_TICK_MODE` defaults to `direct`. Check the Lambda's environment has no `TIKTOK_TICK_MODE=draft` and no
+`TIKTOK_PRIVACY=SELF_ONLY` left from testing.
+
+- Review shows **TikTok settings for every post**: the brand picks once, `Brand.settings.tiktokDefaults` keeps it, and every
+  TikTok post gets it when approved (`services/dev-api-lambda/tiktok-defaults.mjs`). Changing it updates unsent posts that
+  used the saved settings, not posts with their own.
+- Nothing is pre-picked. TikTok's content-sharing guidelines still say "Users must manually select the privacy status from
+  a dropdown and there should be no default value" (checked 2026-12-30); reusing a saved choice on later posts is Dean's
+  decision, not something the guidelines spell out as allowed.
+- Neckermann Strom keeps per-post approval, because that is what the approved audit describes for the outside client.
+- A clip longer than the account's limit gets no settings and stays to review.
+
+## Sandbox rules (before the audit; history)
 
 - Only sandbox **Target Users** can connect (currently @stashboxmusic and @solarmeistershop).
 - Direct posts only work to **private** accounts (`unaudited_client_can_only_post_to_private_accounts`).
@@ -66,7 +81,7 @@ posting flow was checked against TikTok's content-sharing guidelines:
 - The worker refuses a direct post longer than the creator's `max_video_post_duration_sec` (`checkDuration`), as well as the card.
 - **Per-post approval for the outside client brand** (`TIKTOK_PER_POST_BRANDS` in `apps/web/lib/tiktok-brand-flow.ts`:
   neckermann-strom only): Review hides the week-wide "Approve all N TikTok posts" box for it, so each TikTok
-  post is approved from its own TikTok settings. Other brands keep the week box.
+  post is approved from its own TikTok settings. Other brands kept the week box, replaced 2026-12-30 by set-once settings.
 - Already compliant: nickname shown, no default privacy, Comment/Duet/Stitch unchecked, commercial-content disclosure, consent line, nothing added to the caption.
 
 ## Live or drafts choice (2026-11-09)

@@ -6,7 +6,7 @@ import { SPOTLIGHTS, HOLIDAY_ONLY_BRANDS, HOLIDAYS, REVIEW_BRANDS, HOLIDAY_BRAND
 export const runtime = "nodejs";
 
 // "asset" and "record-publication" stay server-only (test-post route), so the browser cannot forge the publication log.
-const ACTIONS = ["list", "set-status", "approve-range", "reset-week", "edit", "tiktok-approve", "swap", "reschedule", "queue-custom", "cadence", "slides", "plan", "assets", "recent-publications", "calendar", "replan-slot", "holiday-list", "holiday-edit", "holiday-skip", "holiday-swap", "holiday-approve", "spotlight-list", "spotlight-edit", "spotlight-skip", "spotlight-date", "spotlight-approve"];
+const ACTIONS = ["list", "set-status", "approve-range", "reset-week", "edit", "tiktok-approve", "tiktok-defaults", "swap", "reschedule", "queue-custom", "cadence", "slides", "plan", "assets", "recent-publications", "calendar", "replan-slot", "holiday-list", "holiday-edit", "holiday-skip", "holiday-swap", "holiday-approve", "spotlight-list", "spotlight-edit", "spotlight-skip", "spotlight-date", "spotlight-approve"];
 
 // Same-origin proxy for the Review page; the browser never sees the connect key.
 export async function POST(request: NextRequest) {

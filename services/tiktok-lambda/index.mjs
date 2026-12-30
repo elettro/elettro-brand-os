@@ -27,9 +27,9 @@ import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 const secrets = new SecretsManagerClient({});
 const lambda = new LambdaClient({});
 const API_FUNCTION = process.env.API_FUNCTION_NAME || "elettro-brand-os-dev-api";
-// Until TikTok audits the app, scheduled posts go to the creator's inbox as drafts; set
-// TIKTOK_TICK_MODE=direct once the audit passes. Drafts are capped by TikTok, so one per tick.
-const TICK_MODE = process.env.TIKTOK_TICK_MODE || "draft";
+// TikTok approved the Direct Post audit (2026-12-30): scheduled posts go live with the settings saved on them.
+// A post set to "Send to my TikTok drafts" is still a draft; TIKTOK_TICK_MODE=draft sends every post as a draft. One per tick.
+const TICK_MODE = process.env.TIKTOK_TICK_MODE || "direct";
 const POSTS_PER_TICK = 1;
 const APP_SECRET = process.env.TIKTOK_OAUTH_SECRET_NAME || "elettro-brand-os-dev/tiktok-oauth";
 const TOKEN_PREFIX = process.env.TIKTOK_TOKEN_SECRET_PREFIX || "elettro-brand-os-dev/tiktok/";
@@ -38,8 +38,7 @@ const API = "https://open.tiktokapis.com/v2";
 const TOKEN_URL = `${API}/oauth/token/`;
 // Renew when less than this is left; with a 6-hour schedule every token gets two tries.
 const RENEW_WITHIN_MS = 12 * 3600 * 1000;
-// Until TikTok audits the app, direct posts can only be private: TIKTOK_PRIVACY=SELF_ONLY forces
-// that over the reviewer's choice. Unset, posts use the privacy picked on the Review page.
+// Test switch: TIKTOK_PRIVACY=SELF_ONLY forces private posts over the reviewer's choice. Unset, posts use the privacy picked on the Review page.
 const PRIVACY_OVERRIDE = process.env.TIKTOK_PRIVACY || "";
 const BRANDS_ROOT = "/1---elettro-brand-os/brands/";
 const MB = 1024 * 1024;

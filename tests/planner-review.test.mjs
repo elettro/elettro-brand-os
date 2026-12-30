@@ -331,3 +331,64 @@ test("tiktokSettings: 'Send to my TikTok drafts' needs no privacy choice and sto
   // A live post still has to choose who can view it.
   assert.throws(() => tiktokSettings({ sendTo: "live" }), /who can view/);
 });
+
+const SAVED = { privacyLevel: "PUBLIC_TO_EVERYONE", allowComment: true, allowDuet: true, allowStitch: true, yourBrand: false, brandedContent: false, maxDurationSec: 600, savedAt: "2026-12-30T14:00:00Z" };
+const withBrand = (slug, settings) => (client) => {
+  const query = client.query.bind(client);
+  client.query = async (sql, params) => sql.includes('FROM "Brand"') ? { rows: [{ ...brandRow, slug, settings }] } : query(sql, params);
+  return client;
+};
+const callReview = (client, body) => handlePlannerReview(event, { brand: "stashbox", ...body }, async () => client, json);
+
+test("set-once TikTok settings: who can view must be chosen, then they are saved on the brand and reach posts that used the old ones", async () => {
+  process.env.CONNECTIONS_API_SHARED_SECRET = KEY;
+  const client = withBrand("stashbox", {})(fakeClient([['UPDATE "ScheduledPost"', { rows: [{ id: POST_ID }], rowCount: 1 }]]));
+  assert.equal((await callReview(client, { action: "tiktok-defaults" })).statusCode, 400);
+  const r = await callReview(client, { action: "tiktok-defaults", ...SAVED });
+  assert.equal(r.statusCode, 200);
+  assert.equal(r.body.updated, 1);
+  const saved = JSON.parse(client.seen.find((q) => q.sql.includes("{tiktokDefaults}")).params[1]);
+  assert.deepEqual([saved.privacyLevel, saved.allowDuet, saved.maxDurationSec], ["PUBLIC_TO_EVERYONE", true, 600]);
+  const restamp = client.seen.find((q) => q.sql.includes('UPDATE "ScheduledPost"'));
+  assert.match(restamp.sql, /'fromDefaults' = 'true'/, "a post with its own settings is left alone");
+  assert.equal(JSON.parse(restamp.params[1]).fromDefaults, true);
+});
+
+test("a client brand that approves post by post cannot save set-once TikTok settings", async () => {
+  process.env.CONNECTIONS_API_SHARED_SECRET = KEY;
+  const { tiktokDefaultsOf } = await import("../services/dev-api-lambda/tiktok-defaults.mjs");
+  assert.equal(tiktokDefaultsOf({ slug: "neckermann-strom", settings: { tiktokDefaults: SAVED } }), null);
+  const client = withBrand("neckermann-strom", {})(fakeClient([]));
+  const r = await callReview(client, { brand: "neckermann-strom", action: "tiktok-defaults", ...SAVED });
+  assert.equal(r.statusCode, 409);
+});
+
+test("Approve week stamps the saved TikTok settings first; without saved settings TikTok waits as before", async () => {
+  process.env.CONNECTIONS_API_SHARED_SECRET = KEY;
+  const range = { action: "approve-range", from: "2027-01-04", to: "2027-01-10" };
+  const stamps = (client) => client.seen.filter((q) => q.sql.includes("jsonb_build_object('tiktok'"));
+  const none = withBrand("stashbox", {})(fakeClient([['UPDATE "ScheduledPost"', { rows: [], rowCount: 0 }]]));
+  assert.equal((await callReview(none, range)).statusCode, 200);
+  assert.equal(stamps(none).length, 0);
+  const client = withBrand("stashbox", { tiktokDefaults: SAVED })(fakeClient([['UPDATE "ScheduledPost"', { rows: [], rowCount: 0 }]]));
+  assert.equal((await callReview(client, range)).statusCode, 200);
+  const [stamp] = stamps(client);
+  assert.match(stamp.sql, /NOT \(COALESCE/);
+  assert.equal(JSON.parse(stamp.params[3]).privacyLevel, "PUBLIC_TO_EVERYONE");
+  assert.equal(stamp.params[5], 600, "clips over the account's limit stay to review");
+  assert.ok(client.seen.indexOf(stamp) < client.seen.findIndex((q) => /"status"='approved'/.test(q.sql)));
+});
+
+test("tiktok-approve with useDefaults needs saved settings and keeps a post's own settings", async () => {
+  process.env.CONNECTIONS_API_SHARED_SECRET = KEY;
+  const body = { action: "tiktok-approve", ids: [POST_ID], useDefaults: true };
+  assert.equal((await callReview(withBrand("stashbox", {})(fakeClient([])), body)).statusCode, 400);
+  const client = withBrand("stashbox", { tiktokDefaults: SAVED })(fakeClient([['UPDATE "ScheduledPost"', { rows: [{ id: POST_ID }], rowCount: 1 }]]));
+  assert.equal((await callReview(client, body)).statusCode, 200);
+  assert.match(client.seen.find((q) => q.sql.includes('UPDATE "ScheduledPost"')).sql, /jsonb_build_object\('tiktok', \$3::jsonb\) \|\| COALESCE/);
+});
+
+test("fitsTiktok only refuses a clip known to be longer than the account's limit", async () => {
+  const { fitsTiktok } = await import("../services/dev-api-lambda/tiktok-defaults.mjs");
+  assert.deepEqual([fitsTiktok(SAVED, 600000), fitsTiktok(SAVED, 601000), fitsTiktok(SAVED, null), fitsTiktok({}, 9e9)], [true, false, true, true]);
+});

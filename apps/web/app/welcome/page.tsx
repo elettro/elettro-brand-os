@@ -20,7 +20,7 @@ const PLATFORMS: Array<{ name: string; formats: string; status: Status }> = [
   { name: "Instagram", formats: "Reels", status: "live" },
   { name: "Facebook", formats: "Reels", status: "live" },
   { name: "Threads", formats: "Posts", status: "live" },
-  { name: "TikTok", formats: "Videos", status: "review" },
+  { name: "TikTok", formats: "Videos", status: "rolling" },
   { name: "Pinterest", formats: "Image and video pins", status: "rolling" },
   { name: "LinkedIn", formats: "Posts", status: "rolling" },
   { name: "Google Business Profile", formats: "Update posts", status: "soon" },
@@ -50,7 +50,7 @@ const FAQ: Array<[string, string]> = [
   ["What does it access on my YouTube channel?", "Two permissions only: upload videos you approved, and view your YouTube account so we can confirm which channel you connected. We store the channel ID, title and handle, and the IDs of videos we uploaded."],
   ["Can I disconnect?", "Yes, any time, from Google's security settings or the network's own app settings. We delete the stored token and channel data within 7 days of your request, or within 30 days of a revocation in Google's security settings."],
   ["Do you sell or reuse my data?", "No. We do not sell it, use it for advertising, or use it to train AI models. Read the full Privacy Policy linked below."],
-  ["Which networks are live?", "YouTube, Instagram Reels, Facebook Reels and Threads publish on schedule today. TikTok is in the network's app review, and Pinterest and LinkedIn are rolling out."]
+  ["Which networks are live?", "YouTube, Instagram Reels, Facebook Reels and Threads publish on schedule today. TikTok, Pinterest and LinkedIn are rolling out."]
 ];
 
 export default function Welcome() {

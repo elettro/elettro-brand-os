@@ -423,13 +423,9 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
       })}
     </div>
     </>}
-    {/* Networks still waiting for the network's own app approval (Dean 2026-12-25). Move one back up once it is approved. */}
-    {(tiktokBrands.length > 0 || snapchatBrands.length > 0 || redditBrands.length > 0) && <section id="awaiting-approval" aria-labelledby="awaiting-approval-title" style={{ marginTop: 56, paddingTop: 28, borderTop: "2px solid var(--line)" }}>
-    <h2 id="awaiting-approval-title" style={{ margin: 0 }}>AWAITING APPROVAL</h2>
-    <p className="muted">These networks still have to approve the Elettro OS app before it can post publicly.</p>
     {tiktokBrands.length > 0 && <>
-    <h3 id="tiktok" style={{ marginTop: 24 }}>TikTok</h3>
-    <p className="muted">Sign in to the brand&apos;s TikTok account when asked. Until TikTok approves the Elettro OS app, only sandbox target users can connect and posts go out private. A login lasts a year, so each one counts down to its reconnect date.</p>
+    <h2 id="tiktok" style={{ marginTop: 32 }}>TikTok</h2>
+    <p className="muted">Sign in to the brand&apos;s TikTok account when asked. Posts go out publicly with the TikTok settings saved on the Review page. A login lasts a year, so each one counts down to its reconnect date.</p>
     <div className="grid" style={{ marginTop: 20 }}>
       {tiktokBrands.map((b) => {
         // A TikTok link always carries its reconnect date; without one the brand was disconnected.
@@ -452,6 +448,10 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
       })}
     </div>
     </>}
+    {/* Networks still waiting for the network's own app approval (Dean 2026-12-25). Move one back up once it is approved. */}
+    {(snapchatBrands.length > 0 || redditBrands.length > 0) && <section id="awaiting-approval" aria-labelledby="awaiting-approval-title" style={{ marginTop: 56, paddingTop: 28, borderTop: "2px solid var(--line)" }}>
+    <h2 id="awaiting-approval-title" style={{ margin: 0 }}>AWAITING APPROVAL</h2>
+    <p className="muted">These networks still have to approve the Elettro OS app before it can post publicly.</p>
     {snapchatBrands.length > 0 && <>
     <h3 id="snapchat" style={{ marginTop: 24 }}>Snapchat</h3>
     <p className="muted">Posts go to the brand&apos;s Snapchat Public Profile as Stories and Spotlight videos. Sign in with the Snapchat account that manages the Public Profile. Snap has to approve Elettro OS&apos;s app before this works, so until then the connect step may be refused.</p>
