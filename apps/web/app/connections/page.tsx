@@ -134,8 +134,35 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
     {disconnected && <p className="card" style={{ marginTop: 16 }}>Disconnected <b>{disconnected}</b>{brandName ? <> from {brandName}</> : null}. Elettro OS will not post to it, and posts already approved for it are back to planned. To also remove its permission, use the account&apos;s own security settings (for Google, myaccount.google.com/permissions).</p>}
     {error && network !== "linkedin" && network !== "mastodon" && network !== "substack" && network !== "x" && network !== "reddit" && <p className="card" style={{ marginTop: 16 }}>Could not connect{brandName ? ` ${brandName}` : ""}: {error}</p>}
     <HashAnchor />
+    {/* TikTok leads the page (Dean, 2026-12-30). */}
+    {tiktokBrands.length > 0 && <>
+    <h2 id="tiktok" style={{ marginTop: 32 }}>TikTok</h2>
+    <p className="muted">Sign in to the brand&apos;s TikTok account when asked. Posts go out publicly with the TikTok settings saved on the Review page. A login lasts a year, so each one counts down to its reconnect date.</p>
+    <div className="grid" style={{ marginTop: 20 }}>
+      {tiktokBrands.map((b) => {
+        // A TikTok link always carries its reconnect date; without one the brand was disconnected.
+        const linked = tiktok[b.id]?.expiresAt ? tiktok[b.id] : undefined;
+        return (
+          <article className="card" key={b.id} inert={locked(b.id)} data-view-only={locked(b.id) || undefined}>
+            <div className="eyebrow">TikTok</div>
+            <h2>{b.name}</h2>
+            <p className="muted" style={{ margin: "0 0 12px" }}>
+              {linked ? <>● Connected · <b>{linked.handle}</b></> : "○ Not connected"}
+            </p>
+            <div className="connect-row">
+              <a className="status-chip" href={`/api/connections/tiktok/start?brand=${b.id}`}>{linked ? "Reconnect" : "Connect TikTok"}</a>
+              {linked?.expiresAt && <ReconnectCountdown expiresAt={linked.expiresAt} />}
+              {linked && <ConnectionDisconnect brand={b.id} network="tiktok" handle={linked.handle || "this account"} />}
+            </div>
+            {linked && <TiktokPost brand={b.id} />}
+          </article>
+        );
+      })}
+    </div>
+    </>}
     {brands.length > 0 && <>
-    <div className="grid" id="youtube" style={{ marginTop: 20 }}>
+    <h2 id="youtube" style={{ marginTop: 32 }}>YouTube</h2>
+    <div className="grid" style={{ marginTop: 20 }}>
       {brands.map((b) => {
         const handle = youtube[b.id]?.handle;
         return (
@@ -418,31 +445,6 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
                 <button type="submit" className="status-chip">Post to X now</button>
               </form>
             )}
-          </article>
-        );
-      })}
-    </div>
-    </>}
-    {tiktokBrands.length > 0 && <>
-    <h2 id="tiktok" style={{ marginTop: 32 }}>TikTok</h2>
-    <p className="muted">Sign in to the brand&apos;s TikTok account when asked. Posts go out publicly with the TikTok settings saved on the Review page. A login lasts a year, so each one counts down to its reconnect date.</p>
-    <div className="grid" style={{ marginTop: 20 }}>
-      {tiktokBrands.map((b) => {
-        // A TikTok link always carries its reconnect date; without one the brand was disconnected.
-        const linked = tiktok[b.id]?.expiresAt ? tiktok[b.id] : undefined;
-        return (
-          <article className="card" key={b.id} inert={locked(b.id)} data-view-only={locked(b.id) || undefined}>
-            <div className="eyebrow">TikTok</div>
-            <h2>{b.name}</h2>
-            <p className="muted" style={{ margin: "0 0 12px" }}>
-              {linked ? <>● Connected · <b>{linked.handle}</b></> : "○ Not connected"}
-            </p>
-            <div className="connect-row">
-              <a className="status-chip" href={`/api/connections/tiktok/start?brand=${b.id}`}>{linked ? "Reconnect" : "Connect TikTok"}</a>
-              {linked?.expiresAt && <ReconnectCountdown expiresAt={linked.expiresAt} />}
-              {linked && <ConnectionDisconnect brand={b.id} network="tiktok" handle={linked.handle || "this account"} />}
-            </div>
-            {linked && <TiktokPost brand={b.id} />}
           </article>
         );
       })}
