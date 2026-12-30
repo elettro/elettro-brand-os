@@ -8,6 +8,7 @@ import { curateWeek, bedrockInvoke } from "./curator.mjs";
 import { buildSongFacts, fetchRadioCatalog } from "./song-facts.mjs";
 import { writeWeekCopy } from "./copywriter.mjs";
 import { fineTuningOverrides } from "./fine-tuning.mjs";
+import { fitsTiktok, stampOf, tiktokDefaultsOf } from "./tiktok-defaults.mjs";
 import { PLANNABLE_DESTINATIONS, PUBLISHING_FORMATS, isPlannable, formatOf, formatForBrand } from "./publishing-formats.mjs";
 import { makeReporter, writeNetwork, continueChain } from "./plan-runs.mjs";
 
@@ -363,7 +364,9 @@ async function planWeekInner(event, connectDatabase, json, { modelId = process.e
       }
       let inserted = 0;
       // A week the owner already approved (Review → Approve week) takes new posts as approved, except
-      // TikTok (TikTok wants the creator's choices on each post) and posts whose caption isn't ready.
+      // posts whose caption isn't ready and TikTok posts of a brand without saved TikTok settings (or a clip too long for the account).
+      const tiktokDefaults = tiktokDefaultsOf(brand);
+      const durationOf = new Map(assets.map((a) => [a.id, a.durationMs]));
       const weekApproved = Array.isArray(brand.settings?.approvedWeeks) && brand.settings.approvedWeeks.includes(weekStart);
       const destinationOf = new Map(accounts.map((a) => [a.socialAccountId, a.destination]));
       // Every ScheduledPost needs an asset row. A song link post's record is a Radio song, so it carries the brand's newest
@@ -377,7 +380,9 @@ async function planWeekInner(event, connectDatabase, json, { modelId = process.e
         if (songRecord && !carrierId) continue;
         const run = runFor(slot.socialAccountId);
         const copy = slot.copy?.status === "ready" ? slot.copy : null;
-        const status = weekApproved && copy && destinationOf.get(slot.socialAccountId) !== "tiktok" ? "approved" : "planned";
+        const isTiktok = destinationOf.get(slot.socialAccountId) === "tiktok";
+        const tiktok = isTiktok && weekApproved && copy && tiktokDefaults && fitsTiktok(tiktokDefaults, durationOf.get(slot.assetId)) ? stampOf(tiktokDefaults) : null;
+        const status = weekApproved && copy && (!isTiktok || tiktok) ? "approved" : "planned";
         await client.query(
           `INSERT INTO "ScheduledPost" ("brandId","socialAccountId","assetId","placement","scheduledFor","status",
              "selectionReason","scoreBreakdown","publishingMode","generatedTitle","generatedCaption","generatedHashtags","updatedAt")
@@ -390,6 +395,7 @@ async function planWeekInner(event, connectDatabase, json, { modelId = process.e
              selectedBy: slot.selectedBy, curatorOverridden: slot.curatorOverridden, score: slot.score, breakdown: slot.breakdown,
              candidateIds: (slot.candidates || []).map((c) => c.assetId),
              ...(slot.slideIds ? { slideIds: slot.slideIds } : {}),
+             ...(tiktok ? { tiktok } : {}),
              // Song link posts: the card the worker attaches (url, title, description, artwork); the caption has no URL.
              ...(slot.copy?.songLink ? { songLink: slot.copy.songLink } : {}),
              curator: run && !run.error ? { modelId: run.modelId, intelligenceVersion: run.intelligenceVersion, files: run.intelligenceFiles } : null,

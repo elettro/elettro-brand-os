@@ -13,6 +13,14 @@ const PRIVACY: Record<string, string> = {
   SELF_ONLY: "Only me"
 };
 
+/** One line for saved settings, e.g. "Everyone can view · Comments, Duet and Stitch on". */
+export function describeTiktok(s: TiktokSettings) {
+  if (s.sendTo === "draft") return "Sent to your TikTok drafts to finish in the TikTok app";
+  const on = [s.allowComment && "Comments", s.allowDuet && "Duet", s.allowStitch && "Stitch"].filter(Boolean).join(", ");
+  const label = s.brandedContent ? "Disclosed as Branded content" : s.yourBrand ? "Disclosed as Your brand" : "No content disclosure";
+  return `Who can view: ${PRIVACY[s.privacyLevel] || s.privacyLevel} · ${on ? `${on} on` : "Comments, Duet and Stitch off"} · ${label}`;
+}
+
 // TikTok's Content Posting rules, shown before every TikTok approval: the account it posts to,
 // who can view (no default), comments/duet/stitch, the commercial content disclosure and the
 // consent line. Approving sends these settings with the post.
@@ -38,11 +46,13 @@ function VideoPreview({ brand, assetId }: { brand: string; assetId: string }) {
   </div>;
 }
 
-export function TiktokCard({ post, creator, creatorError, busy, onApprove, actionLabel, preview }: {
+export function TiktokCard({ post, creator, creatorError, busy, onApprove, actionLabel, preview, everyPost }: {
   post: TiktokCardPost; creator: TiktokCreator | null; creatorError: string | null; busy: boolean;
   onApprove: (settings: TiktokSettings & { disclose: boolean }) => void; actionLabel?: string;
   // Single posts pass their brand and video so the card can play it; the week's shared card has no single video.
   preview?: { brand: string; assetId: string };
+  // The set-once card: the choices are saved for every TikTok post of the brand.
+  everyPost?: boolean;
 }) {
   const saved = post.tiktok;
   // The approver chooses: post it live now (Direct Post) or send it to their TikTok drafts to finish in TikTok.
@@ -71,12 +81,12 @@ export function TiktokCard({ post, creator, creatorError, busy, onApprove, actio
     {preview && <VideoPreview brand={preview.brand} assetId={preview.assetId} />}
     {tooLong && <p className="review-warn">This clip is longer than the {creator.maxVideoPostDurationSec}s TikTok allows for this account. Swap the clip.</p>}
     <fieldset className="tiktok-sendto" style={{ border: 0, padding: 0, margin: "8px 0" }}>
-      <legend className="muted">What should happen when this post is approved?</legend>
+      <legend className="muted">{everyPost ? "What should happen when a TikTok post is approved?" : "What should happen when this post is approved?"}</legend>
       <label><input type="radio" name="tiktok-sendto" checked={sendTo === "live"} onChange={() => setSendTo("live")} /> Post live now <span className="muted">— publishes to the TikTok profile</span></label>{" "}
       <label><input type="radio" name="tiktok-sendto" checked={sendTo === "draft"} onChange={() => setSendTo("draft")} /> Send to my TikTok drafts <span className="muted">— finish and post it in the TikTok app</span></label>
     </fieldset>
     {sendTo === "live" && <>
-    <label className="tiktok-field">Who can view this video
+    <label className="tiktok-field">{everyPost ? "Who can view your videos" : "Who can view this video"}
       <select value={privacyLevel} onChange={(e) => setPrivacy(e.target.value)}>
         <option value="" disabled>Choose…</option>
         {creator.privacyLevelOptions.map((o) => <option key={o} value={o}

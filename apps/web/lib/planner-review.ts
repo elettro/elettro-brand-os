@@ -43,6 +43,8 @@ export type SpotlightList = {
 
 // sendTo "draft": the video goes to the creator's TikTok drafts (video.upload) and they finish it in TikTok; absent = live Direct Post.
 export type TiktokSettings = { sendTo?: "live" | "draft"; privacyLevel: string; allowComment: boolean; allowDuet: boolean; allowStitch: boolean; yourBrand: boolean; brandedContent: boolean };
+// The brand's set-once TikTok settings (services/dev-api-lambda/tiktok-defaults.mjs).
+export type TiktokDefaults = TiktokSettings & { maxDurationSec?: number; savedAt?: string };
 export type TiktokCreator = {
   username: string | null; nickname: string | null; avatarUrl: string | null; privacyLevelOptions: string[];
   commentDisabled: boolean; duetDisabled: boolean; stitchDisabled: boolean; maxVideoPostDurationSec: number | null;
@@ -77,7 +79,7 @@ export type PublishingFormat = { destination: string; placement: string; label: 
   // Advisory best-practice posts per day, shown to the right of the box (song link posts).
   bestPerDay?: { text: string; why: string } };
 export type ReviewList = {
-  ok: boolean; error?: string; brand: string; timeZone: string; weekStart: string; weeks: number; destinations: string[]; approvedWeeks?: string[];
+  ok: boolean; error?: string; brand: string; timeZone: string; weekStart: string; weeks: number; destinations: string[]; approvedWeeks?: string[]; tiktokDefaults?: TiktokDefaults | null;
   hasPlannerSettings: boolean; accounts: ReviewAccount[]; posts: ReviewPost[]; formats: PublishingFormat[]; maxPostsPerWeek: number;
   slideRanges?: Record<string, { min: number; max: number } | null>;
   // Live planning status per week (plan-runs.mjs): one entry per network while a Plan click or the planner tick runs.

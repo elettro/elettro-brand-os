@@ -11,8 +11,9 @@ import { TICK_WORKERS } from "./ops-tick.mjs";
  *   fine-tuning-get|save|reset|dismiss|suggest  the Fine Tuning page (fine-tuning.mjs)
  *   edit        rewrite a post's caption and hashtags
  *   tiktok-approve  approve one TikTok post with the settings TikTok requires the creator to pick
- *              (who can view, comments/duet/stitch, content disclosure); TikTok posts can't be
- *              approved any other way
+ *              (who can view, comments/duet/stitch, content disclosure), or useDefaults: the brand's saved ones
+ *   tiktok-defaults  save (or clear) the brand's set-once TikTok settings (tiktok-defaults.mjs); with them saved,
+ *              approve-range covers TikTok posts too
  *   swap        replace a post's clip with another approved clip of the brand
  *   calendar    one month of the brand's calendar: published posts (PublicationLedger) plus
  *              approved, paused and sending posts (calendar.mjs)
@@ -28,6 +29,7 @@ import { TICK_WORKERS } from "./ops-tick.mjs";
  */
 import { queueCustomPost } from "./linkedin-custom.mjs";
 import { calendarMonth, replanSlot } from "./calendar.mjs";
+import { TIKTOK_PER_POST_BRANDS, stampOf, tiktokDefaultsOf } from "./tiktok-defaults.mjs";
 import { brandAnalytics } from "./analytics.mjs";
 import { fineTuningGet, fineTuningSave, fineTuningReset, fineTuningDismiss, fineTuningSuggest } from "./fine-tuning.mjs";
 import { whyOf } from "./post-why.mjs";
@@ -121,7 +123,7 @@ async function listPosts(client, brand, body) {
     ORDER BY sa."destination", cr."placement"`, [brand.id, destinations])).rows;
   return {
     ok: true, brand: brand.slug, timeZone: brand.timezone || "America/New_York", ...win,
-    destinations: destinations || REVIEW_DESTINATIONS, approvedWeeks: approvedWeeksOf(brand.settings),
+    destinations: destinations || REVIEW_DESTINATIONS, approvedWeeks: approvedWeeksOf(brand.settings), tiktokDefaults: tiktokDefaultsOf(brand),
     planStatus: planStatusOf(brand.settings, body.now ? new Date(body.now) : new Date()),
     hasPlannerSettings: Boolean(brand.settings?.planner?.sectors?.length), accounts,
     // Song link posts only appear for the brands they apply to (publishing-formats.mjs SONG_LINK_BRANDS).
@@ -162,12 +164,27 @@ async function approveRange(client, brand, body) {
   if (!YMD.test(String(body.from || "")) || !YMD.test(String(body.to || ""))) return { code: 400, body: { ok: false, error: "from and to (YYYY-MM-DD) are required" } };
   const tz = brand.timezone || "America/New_York";
   const destinations = destinationsOf(body);
+  const from = localDateTimeToUtc(body.from, "00:00", tz);
+  const to = localDateTimeToUtc(addDaysToYmd(body.to, 1), "00:00", tz);
+  // Saved TikTok settings go on the range's TikTok posts first, so they are approved with the rest. Posts with their own
+  // settings keep them; clips longer than the account allows get none and stay to review.
+  const defaults = tiktokDefaultsOf(brand);
+  if (defaults) {
+    await client.query(`
+      UPDATE "ScheduledPost" sp SET "scoreBreakdown" = COALESCE(sp."scoreBreakdown",'{}'::jsonb) || jsonb_build_object('tiktok', $4::jsonb)
+      FROM "SocialAccount" sa, "Asset" a
+      WHERE sa."id" = sp."socialAccountId" AND a."id" = sp."assetId" AND sa."destination"='tiktok' AND sp."brandId"=$1 AND sp."status"='planned'
+        AND sp."scheduledFor" >= $2 AND sp."scheduledFor" < $3 AND ($5::text[] IS NULL OR 'tiktok' = ANY($5))
+        AND NOT (COALESCE(sp."scoreBreakdown",'{}'::jsonb) ? 'tiktok')
+        AND ($6::int IS NULL OR a."durationMs" IS NULL OR a."durationMs" <= $6::int * 1000)`,
+      [brand.id, from, to, JSON.stringify(stampOf(defaults)), destinations, defaults.maxDurationSec || null]);
+  }
   const r = await client.query(`
     UPDATE "ScheduledPost" sp SET "status"='approved', "updatedAt"=CURRENT_TIMESTAMP
     FROM "SocialAccount" sa
     WHERE sa."id" = sp."socialAccountId" AND sp."brandId"=$1 AND sp."status"='planned'
       AND sp."scheduledFor" >= $2 AND sp."scheduledFor" < $3 AND ($4::text[] IS NULL OR sa."destination" = ANY($4)) AND ${TIKTOK_READY}
-    RETURNING sp."id"`, [brand.id, localDateTimeToUtc(body.from, "00:00", tz), localDateTimeToUtc(addDaysToYmd(body.to, 1), "00:00", tz), destinations]);
+    RETURNING sp."id"`, [brand.id, from, to, destinations]);
   // A whole week for every network: remember it, so posts the planner adds to it later arrive approved.
   const wholeWeek = !destinations && addDaysToYmd(body.from, 6) === body.to;
   if (wholeWeek) {
@@ -176,11 +193,11 @@ async function approveRange(client, brand, body) {
       `UPDATE "Brand" SET "settings" = jsonb_set(COALESCE("settings",'{}'::jsonb), '{approvedWeeks}', $2::jsonb, true), "updatedAt"=CURRENT_TIMESTAMP WHERE "id"=$1`,
       [brand.id, JSON.stringify(weeks)]);
   }
-  // TikTok posts stay to review: TikTok requires the creator's choices on each post.
+  // TikTok posts still without settings (none saved for the brand, or a clip that is too long) stay to review.
   const tiktokWaiting = (await client.query(`
     SELECT COUNT(*)::int AS n FROM "ScheduledPost" sp JOIN "SocialAccount" sa ON sa."id" = sp."socialAccountId"
     WHERE sp."brandId"=$1 AND sp."status"='planned' AND sa."destination"='tiktok' AND sp."scheduledFor" >= $2 AND sp."scheduledFor" < $3`,
-    [brand.id, localDateTimeToUtc(body.from, "00:00", tz), localDateTimeToUtc(addDaysToYmd(body.to, 1), "00:00", tz)])).rows[0]?.n || 0;
+    [brand.id, from, to])).rows[0]?.n || 0;
   return { code: 200, body: { ok: true, approved: r.rowCount, weekApproved: wholeWeek, tiktokWaiting } };
 }
 
@@ -287,17 +304,50 @@ export function tiktokSettings(body) {
 async function tiktokApprove(client, brand, body) {
   const ids = Array.isArray(body.ids) ? body.ids.map(String) : [String(body.id || "")];
   if (!ids.length || ids.length > 200 || !ids.every((id) => UUID.test(id))) return { code: 400, body: { ok: false, error: "id (or up to 200 ids) is required" } };
+  // useDefaults: the brand's saved settings; a post that already has its own settings keeps them.
+  const useDefaults = body.useDefaults === true;
   let settings;
-  try { settings = tiktokSettings(body); } catch (error) { return { code: 400, body: { ok: false, error: error.message } }; }
+  if (useDefaults) {
+    const defaults = tiktokDefaultsOf(brand);
+    if (!defaults) return { code: 400, body: { ok: false, error: "Save this brand's TikTok settings first" } };
+    settings = stampOf(defaults);
+  } else {
+    try { settings = { ...tiktokSettings(body), approvedAt: new Date().toISOString() }; } catch (error) { return { code: 400, body: { ok: false, error: error.message } }; }
+  }
   const r = await client.query(`
     UPDATE "ScheduledPost" sp SET "status"='approved', "updatedAt"=CURRENT_TIMESTAMP,
-      "scoreBreakdown" = COALESCE(sp."scoreBreakdown",'{}'::jsonb) || jsonb_build_object('tiktok', $3::jsonb)
+      "scoreBreakdown" = ${useDefaults ? `jsonb_build_object('tiktok', $3::jsonb) || COALESCE(sp."scoreBreakdown",'{}'::jsonb)`
+    : `COALESCE(sp."scoreBreakdown",'{}'::jsonb) || jsonb_build_object('tiktok', $3::jsonb)`}
     FROM "SocialAccount" sa
     WHERE sa."id" = sp."socialAccountId" AND sa."destination" = 'tiktok'
       AND sp."brandId"=$1 AND sp."id" = ANY($2::uuid[]) AND sp."status" = ANY($4) RETURNING sp."id"`,
-    [brand.id, ids, JSON.stringify({ ...settings, approvedAt: new Date().toISOString() }), REVIEWABLE]);
+    [brand.id, ids, JSON.stringify(settings), REVIEWABLE]);
   return r.rowCount ? { code: 200, body: { ok: true, status: "approved", approved: r.rowCount } }
     : { code: 404, body: { ok: false, error: "TikTok post not found or already queued" } };
+}
+
+// The brand's set-once TikTok settings. Same rules as a single post (who can view must be chosen, nothing is assumed).
+// Saving also updates unsent posts that got the earlier saved settings; posts set by hand are left alone.
+async function saveTiktokDefaults(client, brand, body) {
+  if (TIKTOK_PER_POST_BRANDS.includes(brand.slug)) {
+    return { code: 409, body: { ok: false, error: "This brand approves each TikTok post by itself, as TikTok's audit was approved" } };
+  }
+  if (body.clear === true) {
+    await client.query(`UPDATE "Brand" SET "settings" = COALESCE("settings",'{}'::jsonb) - 'tiktokDefaults', "updatedAt"=CURRENT_TIMESTAMP WHERE "id"=$1`, [brand.id]);
+    return { code: 200, body: { ok: true, tiktokDefaults: null } };
+  }
+  let settings;
+  try { settings = tiktokSettings(body); } catch (error) { return { code: 400, body: { ok: false, error: error.message } }; }
+  const max = Math.floor(Number(body.maxDurationSec));
+  const defaults = { ...settings, ...(max > 0 ? { maxDurationSec: max } : {}), savedAt: new Date().toISOString() };
+  await client.query(
+    `UPDATE "Brand" SET "settings" = jsonb_set(COALESCE("settings",'{}'::jsonb), '{tiktokDefaults}', $2::jsonb, true), "updatedAt"=CURRENT_TIMESTAMP WHERE "id"=$1`,
+    [brand.id, JSON.stringify(defaults)]);
+  const updated = (await client.query(`
+    UPDATE "ScheduledPost" SET "scoreBreakdown" = "scoreBreakdown" || jsonb_build_object('tiktok', $2::jsonb), "updatedAt"=CURRENT_TIMESTAMP
+    WHERE "brandId"=$1 AND "status" = ANY($3) AND "scoreBreakdown"->'tiktok'->>'fromDefaults' = 'true' RETURNING "id"`,
+    [brand.id, JSON.stringify(stampOf(defaults)), REVIEWABLE])).rowCount;
+  return { code: 200, body: { ok: true, tiktokDefaults: defaults, updated } };
 }
 
 // One rule per format of a connected account (e.g. Instagram reel and story); setting one
@@ -416,6 +466,7 @@ export async function handlePlannerReview(event, body, connectDatabase, json, de
     "reset-week": (c, b) => resetWeek(c, b, body, deps.now),
     edit: (c, b) => editCaption(c, b, body),
     "tiktok-approve": (c, b) => tiktokApprove(c, b, body),
+    "tiktok-defaults": (c, b) => saveTiktokDefaults(c, b, body),
     swap: (c, b) => swapAsset(c, b, body),
     reschedule: (c, b) => reschedulePost(c, b, body),
     // The Calendar page (calendar.mjs): one month, and Swap = a whole new post for one slot.

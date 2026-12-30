@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PublishingFormat, ReviewAccount, ReviewList, ReviewPost, TiktokCreator } from "@/lib/planner-review";
 import { AssetThumb as Thumb } from "@/components/asset-thumb";
-import { TiktokCard } from "./tiktok-card";
+import { TiktokCard, describeTiktok } from "./tiktok-card";
 import { NetworkLogo } from "@/components/network-logo";
 import { WhyThisPost } from "@/components/why-this-post";
 import { TICK_MS, countdown } from "@/lib/post-eta";
@@ -72,6 +72,9 @@ const tag = (h: string) => "#" + h.replace(/^#+/, "");
 // Networks that publish a title with the post; YouTube and Pinterest cap it at 100 characters.
 const TITLE_NETWORKS = ["youtube", "pinterest"];
 const TITLE_MAX = 100;
+
+// What a review action may add to its answer: the Google Business note, and TikTok posts a week approval left waiting.
+type ActionResult = { gmb?: { message?: string }; tiktokWaiting?: number };
 
 export function ReviewClient({ initial }: { initial: ReviewList }) {
   const [list, setList] = useState(initial);
@@ -176,7 +179,11 @@ export function ReviewClient({ initial }: { initial: ReviewList }) {
       <div key={label} className="review-pill"><b>{n}</b><span>{label}</span></div>)}
   </div>;
   // TikTok's card needs the account's current settings from TikTok, fetched once per page load.
-  const hasTiktok = list.posts.some((p) => p.destination === "tiktok" && reviewable(p));
+  const tiktokConnected = connectedAccounts.some((a) => a.destination === "tiktok");
+  const hasTiktok = tiktokConnected || list.posts.some((p) => p.destination === "tiktok" && reviewable(p));
+  // The brand's set-once TikTok settings; every TikTok post is approved with them.
+  const tiktokDefaults = list.tiktokDefaults || null;
+  const [editTiktokDefaults, setEditTiktokDefaults] = useState(false);
   const [creator, setCreator] = useState<TiktokCreator | null>(null);
   const [creatorError, setCreatorError] = useState<string | null>(null);
   useEffect(() => {
@@ -211,14 +218,14 @@ export function ReviewClient({ initial }: { initial: ReviewList }) {
     }).join(" "));
   }, [list.planStatus]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function run(label: string, body: Record<string, unknown>, done?: string | ((result: { gmb?: { message?: string } }) => string)) {
+  async function run(label: string, body: Record<string, unknown>, done?: string | ((result: ActionResult) => string)) {
     setBusy(label);
     setNotice(null);
     try {
       const result = await act({ brand, ...body });
       const fresh = await act({ brand, action: "list", weekStart: list.weekStart, weeks: list.weeks });
       setList(fresh as ReviewList);
-      if (done) setNotice(typeof done === "function" ? done(result as { gmb?: { message?: string } }) : done);
+      if (done) setNotice(typeof done === "function" ? done(result as ActionResult) : done);
       return result;
     } catch (error) {
       setNotice(`Not saved: ${error instanceof Error ? error.message : "unknown error"}`);
@@ -337,6 +344,28 @@ export function ReviewClient({ initial }: { initial: ReviewList }) {
 
     {notice && <p className="card review-notice">{notice}</p>}
 
+    {tiktokConnected && !perPostTiktok && <section className="card tiktok-week">
+      <div className="eyebrow">TikTok settings for every post</div>
+      {tiktokDefaults && !editTiktokDefaults ? <>
+        <p style={{ margin: 0 }}>{describeTiktok(tiktokDefaults)}</p>
+        <p className="muted" style={{ margin: 0 }}>Every TikTok post is approved with these settings, including when you press Approve week. One post can still have its own under its TikTok settings.</p>
+        <div className="review-actions"><button className="status-chip" disabled={!!busy} onClick={() => setEditTiktokDefaults(true)}>Change</button></div>
+      </> : <>
+        <p className="muted" style={{ margin: 0 }}>Choose these once. They then go on every TikTok post for this brand, and Approve week covers TikTok too.</p>
+        <TiktokCard key={tiktokDefaults?.savedAt || "new"} post={{ tiktok: tiktokDefaults, status: "planned", asset: { durationMs: null } }} everyPost
+          creator={creator} creatorError={creatorError} busy={!!busy} actionLabel="Save for every TikTok post"
+          onApprove={async (settings) => {
+            const saved = await run("tiktok-defaults", { action: "tiktok-defaults", ...settings, maxDurationSec: creator?.maxVideoPostDurationSec }, "TikTok settings saved for every post.");
+            if (saved) setEditTiktokDefaults(false);
+          }} />
+        {editTiktokDefaults && <div className="review-actions">
+          <button className="status-chip" disabled={!!busy} onClick={() => setEditTiktokDefaults(false)}>Cancel</button>
+          <button className="status-chip" disabled={!!busy} title="TikTok posts then wait for their settings again; posts already approved keep theirs."
+            onClick={async () => { if (await run("tiktok-defaults", { action: "tiktok-defaults", clear: true }, "Saved TikTok settings removed.")) setEditTiktokDefaults(false); }}>Stop using saved settings</button>
+        </div>}
+      </>}
+    </section>}
+
     {weeks.map((w) => {
       const planned = w.posts.filter((p) => p.status === "planned").length;
       const approved = w.posts.filter((p) => p.status === "approved").length;
@@ -350,7 +379,7 @@ export function ReviewClient({ initial }: { initial: ReviewList }) {
       const tiktokPlanned = w.posts.filter((p) => p.status === "planned" && p.destination === "tiktok");
       const tiktokToReview = tiktokPlanned.length;
       // Clips longer than TikTok allows this account can't be approved; they stay to review until swapped.
-      const maxSec = creator?.maxVideoPostDurationSec || null;
+      const maxSec = creator?.maxVideoPostDurationSec || tiktokDefaults?.maxDurationSec || null;
       const tiktokTooLong = tiktokPlanned.filter((p) => maxSec && p.asset.durationMs && p.asset.durationMs / 1000 > maxSec);
       const tiktokApprovable = tiktokPlanned.filter((p) => !tiktokTooLong.includes(p));
       // The week under way plans only its remaining days; the planner skips slots already past.
@@ -366,10 +395,10 @@ export function ReviewClient({ initial }: { initial: ReviewList }) {
           {weekApproved && <span className="review-status approved">Week approved</span>}
           <span className="muted">{w.posts.length ? `${approved} approved · ${planned} to review · ${skipped} skipped` : "Nothing planned yet"}</span>
           <div className="review-actions">
-            {planned > tiktokToReview && <button className="status-chip" disabled={!!busy}
-              title={`Approves every network's posts this week; posts added to the week later are approved too. TikTok posts are approved ${perPostTiktok ? "one at a time, from each post's TikTok settings" : "together from the week's TikTok box"}.`}
+            {(planned > tiktokToReview || (tiktokDefaults && tiktokApprovable.length > 0)) && <button className="status-chip" disabled={!!busy}
+              title={`Approves every network's posts this week; posts added to the week later are approved too. TikTok posts are approved ${perPostTiktok ? "one at a time, from each post's TikTok settings" : tiktokDefaults ? "with your saved TikTok settings" : "once you save the TikTok settings above"}.`}
               onClick={() => run("week", { action: "approve-range", from: w.start, to: w.end },
-                `Week of ${w.start} approved: every post goes out at its time, including any added later.${tiktokToReview ? ` Approve the ${tiktokToReview} TikTok post${tiktokToReview === 1 ? "" : "s"} ${perPostTiktok ? "one at a time from each post's TikTok settings" : "in the week's TikTok box"}.` : ""}`)}>Approve week</button>}
+                (r) => `Week of ${w.start} approved: every post goes out at its time, including any added later.${r?.tiktokWaiting ? ` ${r.tiktokWaiting} TikTok post${r.tiktokWaiting === 1 ? "" : "s"} still to approve: ${perPostTiktok ? "one at a time from each post's TikTok settings" : tiktokDefaults ? "swap clips that are too long for TikTok" : "save the TikTok settings above first"}.` : ""}`)}>Approve week</button>}
             {w.end >= today && (weekApproved || w.posts.some((p) => ["planned", "approved", "skipped", "failed"].includes(p.status))) && <button className="status-chip" disabled={!!busy}
               title="Deletes this week's posts that haven't gone out yet and un-approves the week. Published and queued posts stay."
               onClick={() => { if (window.confirm(`Reset the week of ${w.start}? Its unsent posts are deleted and the week is un-approved. Published posts stay.`)) run("week", { action: "reset-week", from: w.start, to: w.end }, `Week of ${w.start} reset. Plan it again when ready.`); }}>Reset week</button>}
@@ -389,12 +418,11 @@ export function ReviewClient({ initial }: { initial: ReviewList }) {
           </div>
           {tiktokTooLong.length > 0 && <p className="review-warn">
             {tiktokTooLong.length} clip{tiktokTooLong.length === 1 ? " is" : "s are"} longer than the {maxSec}s TikTok allows this account. Swap {tiktokTooLong.length === 1 ? "it" : "them"} below; the rest can be approved now.</p>}
-          {/* Same TikTok-required controls as a single post (no defaults, preview, consent), applied to every post listed above. */}
-          <TiktokCard key={`${w.start}:${tiktokApprovable.length}`} post={{ tiktok: null, status: "planned", asset: { durationMs: null } }}
-            creator={creator} creatorError={creatorError} busy={!!busy || !tiktokApprovable.length}
-            actionLabel={`Approve all ${tiktokApprovable.length} TikTok post${tiktokApprovable.length === 1 ? "" : "s"} with these settings`}
-            onApprove={(settings) => run("tiktok-week", { action: "tiktok-approve", ids: tiktokApprovable.map((p) => p.id), ...settings },
-              `Approved ${tiktokApprovable.length} TikTok post${tiktokApprovable.length === 1 ? "" : "s"} for the week of ${w.start} with these settings.`)} />
+          {tiktokDefaults ? <div className="review-actions"><button className="status-chip" disabled={!!busy || !tiktokApprovable.length}
+            onClick={() => run("tiktok-week", { action: "tiktok-approve", ids: tiktokApprovable.map((p) => p.id), useDefaults: true },
+              `Approved ${tiktokApprovable.length} TikTok post${tiktokApprovable.length === 1 ? "" : "s"} for the week of ${w.start} with your saved settings.`)}>
+            Approve {tiktokApprovable.length} TikTok post{tiktokApprovable.length === 1 ? "" : "s"} with your saved settings</button></div>
+            : <p className="muted" style={{ margin: 0 }}>Save the TikTok settings for every post at the top of the page first, then approve these in one click.</p>}
         </section>}
         {isOpen && canHidePublished && <label className="review-published-toggle">
           <input type="checkbox" role="switch" checked={!hidePublished}
@@ -456,7 +484,7 @@ export function ReviewClient({ initial }: { initial: ReviewList }) {
                 {p.songLink && <p className="review-caption">Link card: <b>{p.songLink.title}</b> <a href={p.songLink.url} target="_blank" rel="noreferrer">{p.songLink.url}</a></p>}
                 {!p.custom && <p className="muted review-file">{p.asset.title || p.asset.filename}{p.sector ? ` · ${p.sector}` : ""}</p>}
                 <WhyThisPost why={p.why} />
-                {reviewable(p) && p.destination === "tiktok" && p.status !== "skipped" && tiktokOpen === p.id && <TiktokCard post={p} creator={creator} creatorError={creatorError} busy={!!busy} preview={{ brand, assetId: p.asset.id }}
+                {reviewable(p) && p.destination === "tiktok" && p.status !== "skipped" && tiktokOpen === p.id && <TiktokCard post={p.tiktok ? p : { ...p, tiktok: tiktokDefaults }} creator={creator} creatorError={creatorError} busy={!!busy} preview={{ brand, assetId: p.asset.id }}
                   onApprove={async (settings) => { await run(p.id, { action: "tiktok-approve", id: p.id, ...settings }, "Approved for TikTok with these settings."); setTiktokOpen(null); }} />}
                 {reviewable(p) && <div className="review-actions">
                   {p.status !== "approved" && p.destination !== "tiktok" && <button className="status-chip" disabled={!!busy} onClick={() => run(p.id, { action: "set-status", ids: [p.id], status: "approved" })}>Approve</button>}
