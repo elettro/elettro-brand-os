@@ -13,6 +13,7 @@ import { keyMatches } from "./youtube-connect.mjs";
 import { PLANNABLE_DESTINATIONS } from "./publishing-formats.mjs";
 import { startPlanRun, planStatusOf, selfInvoke } from "./plan-runs.mjs";
 import { trackClaimedPosts } from "./link-tracking.mjs";
+import { useTiktokVersions } from "./tiktok-versions.mjs";
 import { dueLoginChecks, recordLoginChecks } from "./login-health.mjs";
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
@@ -303,6 +304,8 @@ async function claimDuePosts(event, connectDatabase, json) {
       // A slide that vanished (retired or wrong brand) must fail the post, not publish a shorter carousel.
       if (post.slides.length !== post.slideIds.length) post.slides = [];
     }
+    // A clip under 23 fps goes to TikTok as its linked 30 fps file (tiktok-versions.mjs).
+    if (destination === "tiktok") await useTiktokVersions(client, posts);
     // AI-made content must be declared to the network. Judged from the clip being posted (it may have
     // been swapped since planning) with the brand's own AI tags; the planner's flag can only add to it.
     // Language: the clip's tags, else the brand's language (SolarMeister and Neckermann Strom are German).

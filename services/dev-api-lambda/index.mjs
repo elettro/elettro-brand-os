@@ -4,6 +4,7 @@ import {runBrandMediaReset} from "./brand-media-reset.mjs";
 import {runBrandRootMigration} from "./brand-root-migration.mjs";
 import { configurePlannerBrand, runPlanWeek, runPlanWeeks, approvePlannerWeek } from "./planner-v2-db.mjs";
 import {runSharedAudioLibrarySetup,LIBRARY_SLUG,LIBRARY_AUDIO_ROOT} from "./shared-audio-library.mjs";
+import {runLinkTiktokVersions} from "./tiktok-versions.mjs";
 import {runListUntaggedAssets,runTagAssets,runRetireAssets} from "./asset-tagging.mjs";
 import {runAddSectorMatchTag} from "./planner-sector-tags.mjs";
 import {runBackfillProductLinks} from "./product-links-backfill.mjs";
@@ -1671,6 +1672,7 @@ export const handler = async (event = {}) => {
   if(event.action === "add-sector-match-tag-20261103" && !event.requestContext && !event.rawPath && !event.path) return runAddSectorMatchTag(event,connectDatabase,json);
   if(event.action === "backfill-product-links-20261106" && !event.requestContext && !event.rawPath && !event.path) return runBackfillProductLinks(event,connectDatabase,json);
   if(event.action === "list-untagged-assets-20261103" && !event.requestContext && !event.rawPath && !event.path) return runListUntaggedAssets(event,connectDatabase,json);
+  if(event.action === "link-tiktok-versions-20261230" && !event.requestContext && !event.rawPath && !event.path) return runLinkTiktokVersions(event,connectDatabase,json);
   if(event.action === "tag-assets-20261103" && !event.requestContext && !event.rawPath && !event.path) return runTagAssets(event,connectDatabase,json);
   if(event.action === "retire-assets-20261104" && !event.requestContext && !event.rawPath && !event.path) return runRetireAssets(event,connectDatabase,json);
   // IAM-only: add the 'document' (PDF) asset kind (dry-run unless mode:"apply").

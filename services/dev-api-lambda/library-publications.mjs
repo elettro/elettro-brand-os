@@ -1,3 +1,5 @@
+import { TIKTOK_VERSION_TAG, tiktokVersionId, tiktokVersions } from "./tiktok-versions.mjs";
+
 /**
  * Library + publication history for the test-post buttons on the Connections page
  * (routed through POST /planner/review, which checks the shared key and loads the brand).
@@ -24,16 +26,22 @@ export async function searchLibrary(client, brand, body) {
     WHERE "brandId"=$1 AND "approvalStatus"='approved' AND "ingestStatus"='ready' AND "retiredAt" IS NULL AND COALESCE("sourcePath","sourceUrl") IS NOT NULL
       AND "kind" IN ('image','video') AND ($2::text IS NULL OR "kind"::text=$2)
       AND ($3::text = '' OR "filename" ILIKE '%' || $3 || '%' OR COALESCE("title",'') ILIKE '%' || $3 || '%')
-    ORDER BY "updatedAt" DESC LIMIT $4 OFFSET $5`, [brand.id, kind, q, limit + 1, offset])).rows;
+      AND NOT ($6 = ANY("tags"))
+    ORDER BY "updatedAt" DESC LIMIT $4 OFFSET $5`, [brand.id, kind, q, limit + 1, offset, TIKTOK_VERSION_TAG])).rows;
   return { code: 200, body: { ok: true, assets: rows.slice(0, limit), more: rows.length > limit, offset } };
 }
 
 export async function libraryAsset(client, brand, body) {
   if (!UUID.test(String(body.id || ""))) return { code: 400, body: { ok: false, error: "id is required" } };
   const asset = (await client.query(`
-    SELECT ${LIBRARY_COLUMNS} FROM "Asset"
+    SELECT ${LIBRARY_COLUMNS},"tags" FROM "Asset"
     WHERE "id"=$1 AND "brandId"=$2 AND "approvalStatus"='approved' AND "ingestStatus"='ready' AND "retiredAt" IS NULL`,
     [body.id, brand.id])).rows[0];
+  // A clip under 23 fps is previewed and sent to TikTok as its linked 30 fps file; the id stays the original's.
+  const versionId = asset && body.destination === "tiktok" ? tiktokVersionId(asset.tags) : null;
+  const version = versionId ? (await tiktokVersions(client, brand.id, [versionId])).get(versionId) : null;
+  if (version) Object.assign(asset, { sourcePath: version.sourcePath, filename: version.filename });
+  if (asset) delete asset.tags;
   return asset ? { code: 200, body: { ok: true, asset } } : { code: 404, body: { ok: false, error: "Not an approved, ready asset of this brand" } };
 }
 

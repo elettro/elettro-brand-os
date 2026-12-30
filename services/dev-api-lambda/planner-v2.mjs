@@ -323,6 +323,8 @@ export function poolRejection(asset, account, settings) {
   const soundless = asset.kind === "image" || asset.kind === "carousel" || asset.kind === "document";
   const excludeTags = soundless ? (pool.excludeTagsAny || []).filter((t) => !AUDIO_ONLY_TAGS.includes(String(t).toLowerCase())) : pool.excludeTagsAny;
   if (hasAny(tags, excludeTags)) return "excluded-tag";
+  // TikTok refuses videos under 23 fps; the linked 30 fps file is planned instead (tiktok-versions.mjs).
+  if (dest === "tiktok" && tags.includes("under-23fps")) return "frame-rate";
   const allowed = Array.isArray(asset.allowedDestinations) ? asset.allowedDestinations : [];
   const excluded = Array.isArray(asset.excludedDestinations) ? asset.excludedDestinations : [];
   if (excluded.includes(dest) || (allowed.length && !allowed.includes(dest))) return "destination";

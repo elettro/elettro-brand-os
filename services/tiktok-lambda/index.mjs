@@ -360,8 +360,73 @@ async function creatorInfo(brand) {
   };
 }
 
+// TikTok accepts 23-60 frames per second and only says so after the whole upload (frame_rate_check_failed).
+const FPS_MIN = 23;
+const FPS_MAX = 60;
+const MAX_MOOV = 32 * MB;
+
+function* boxes(buffer, start = 0, end = buffer.length) {
+  for (let at = start; at + 8 <= end;) {
+    let size = buffer.readUInt32BE(at), head = 8;
+    if (size === 1) { if (at + 16 > end) return; size = Number(buffer.readBigUInt64BE(at + 8)); head = 16; }
+    if (size === 0) size = end - at;
+    if (size < head || at + size > end) return;
+    yield { type: buffer.toString("latin1", at + 4, at + 8), start: at + head, end: at + size };
+    at += size;
+  }
+}
+
+/** Average frame rate of the video track from an MP4/MOV "moov" box body, or null when it can't be read. */
+export function frameRateOf(moov) {
+  const child = (box, type) => { for (const b of boxes(moov, box.start, box.end)) if (b.type === type) return b; return null; };
+  for (const trak of boxes(moov)) {
+    if (trak.type !== "trak") continue;
+    const mdia = child(trak, "mdia"), hdlr = mdia && child(mdia, "hdlr"), mdhd = mdia && child(mdia, "mdhd");
+    if (!hdlr || !mdhd || moov.toString("latin1", hdlr.start + 8, hdlr.start + 12) !== "vide") continue;
+    const minf = child(mdia, "minf"), stbl = minf && child(minf, "stbl"), stts = stbl && child(stbl, "stts");
+    if (!stts) return null;
+    const timescale = moov.readUInt32BE(mdhd.start + (moov[mdhd.start] === 1 ? 20 : 12));
+    let frames = 0, ticks = 0;
+    for (let i = 0, at = stts.start + 8, n = moov.readUInt32BE(stts.start + 4); i < n && at + 8 <= stts.end; i += 1, at += 8) {
+      const count = moov.readUInt32BE(at);
+      frames += count; ticks += count * moov.readUInt32BE(at + 4);
+    }
+    return frames && ticks && timescale ? (frames * timescale) / ticks : null;
+  }
+  return null;
+}
+
+/** Reads only the headers of the file. Null when unknown (WebM, fragmented MP4, a failed read): TikTok then decides. */
+export async function videoFrameRate(file, get = fetch) {
+  const read = async (from, to) => {
+    const response = await get(file.link, { headers: { range: `bytes=${from}-${to}` }, signal: AbortSignal.timeout(30000) });
+    // Without a 206 the server is sending the whole file; never pull that into memory.
+    if (response.status !== 206) { await response.body?.cancel?.(); throw new Error(`range read answered ${response.status}`); }
+    return Buffer.from(await response.arrayBuffer());
+  };
+  try {
+    for (let at = 0, i = 0; at + 8 <= file.size && i < 50; i += 1) {
+      const head = await read(at, Math.min(at + 15, file.size - 1));
+      let size = head.readUInt32BE(0), skip = 8;
+      if (size === 1) { size = Number(head.readBigUInt64BE(8)); skip = 16; }
+      if (size === 0) size = file.size - at;
+      if (size < skip) return null;
+      if (head.toString("latin1", 4, 8) === "moov") return size > MAX_MOOV ? null : frameRateOf(await read(at + skip, at + size - 1));
+      at += size;
+    }
+  } catch (error) { console.warn("TikTok frame rate not read:", error?.message); }
+  return null;
+}
+
+export function checkFrameRate(fps) {
+  // Half a frame of slack: 22.98 or 60.02 is a rounding matter, 15 is not.
+  if (fps === null || (fps >= FPS_MIN - 0.5 && fps <= FPS_MAX + 0.5)) return;
+  throw new Error(`This video runs at ${Math.round(fps * 100) / 100} frames per second; TikTok needs ${FPS_MIN} to ${FPS_MAX}. Export it at 30 and link it as the TikTok version`);
+}
+
 async function postVideo(request) {
   const [account, file] = await Promise.all([brandAccount(request.brand, request.openId), dropboxFile(request.dropboxPath)]);
+  checkFrameRate(await videoFrameRate(file));
   const plan = chunkPlan(file.size);
   const source_info = { source: "FILE_UPLOAD", video_size: file.size, chunk_size: plan.chunkSize, total_chunk_count: plan.count };
   let init;
