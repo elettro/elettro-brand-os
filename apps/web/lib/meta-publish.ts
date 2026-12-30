@@ -24,8 +24,8 @@ export async function brandPageToken(brand: string): Promise<PageToken> {
   throw new PublishError("Connect Facebook + Instagram for this brand first");
 }
 
-export async function brandAsset(brand: string, id: string): Promise<LibraryAsset> {
-  const { data } = await reviewCall<{ ok: boolean; error?: string; asset?: LibraryAsset }>({ brand, action: "asset", id });
+export async function brandAsset(brand: string, id: string, destination?: string): Promise<LibraryAsset> {
+  const { data } = await reviewCall<{ ok: boolean; error?: string; asset?: LibraryAsset }>({ brand, action: "asset", id, destination });
   if (!data.ok || !data.asset?.sourcePath) throw new PublishError(data.error || "That asset is not in the approved library");
   return data.asset;
 }

@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
   if (!(await authenticatedFor(brand))) return NextResponse.json({ ok: false, error: "Log in to Elettro OS first" }, { status: 401 });
   if (!TIKTOK_BRANDS.includes(brand)) return NextResponse.json({ ok: false, error: "Unknown brand" }, { status: 400 });
   try {
-    const asset = await brandAsset(brand, assetId);
+    const asset = await brandAsset(brand, assetId, "tiktok");
     if (asset.kind !== "video") return NextResponse.json({ ok: false, error: "Only videos can be previewed" }, { status: 400 });
     return NextResponse.json({ ok: true, url: await mediaLink(asset.sourcePath) }, { headers: { "cache-control": "no-store" } });
   } catch (error) {

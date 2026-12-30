@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
     }
     const caption = String(body.caption || "").trim();
     if (caption.length > 2200) return fail("TikTok captions allow up to 2,200 characters");
-    const asset = await brandAsset(brand, String(body.assetId || ""));
+    const asset = await brandAsset(brand, String(body.assetId || ""), "tiktok");
     if (asset.kind !== "video") return fail("TikTok posts here are videos; pick a video");
     const posted = await tiktokWorker<{ publishId?: string; handle?: string; status?: string }>({
       action: "post", brand, mode: (body.settings as { sendTo?: string } | undefined)?.sendTo === "draft" ? "draft" : "direct", dropboxPath: asset.sourcePath, caption, settings: body.settings || {},
