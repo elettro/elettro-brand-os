@@ -352,7 +352,7 @@ export function ReviewClient({ initial }: { initial: ReviewList }) {
         <div className="review-actions"><button className="status-chip" disabled={!!busy} onClick={() => setEditTiktokDefaults(true)}>Change</button></div>
       </> : <>
         <p className="muted" style={{ margin: 0 }}>Choose these once. They then go on every TikTok post for this brand, and Approve week covers TikTok too.</p>
-        <TiktokCard key={tiktokDefaults?.savedAt || "new"} post={{ tiktok: tiktokDefaults, status: "planned", asset: { durationMs: null } }} everyPost
+        <TiktokCard key={tiktokDefaults?.savedAt || "new"} post={{ tiktok: tiktokDefaults, status: "planned", asset: { durationMs: null } }} everyPost prefill
           creator={creator} creatorError={creatorError} busy={!!busy} actionLabel="Save for every TikTok post"
           onApprove={async (settings) => {
             const saved = await run("tiktok-defaults", { action: "tiktok-defaults", ...settings, maxDurationSec: creator?.maxVideoPostDurationSec }, "TikTok settings saved for every post.");
@@ -484,7 +484,7 @@ export function ReviewClient({ initial }: { initial: ReviewList }) {
                 {p.songLink && <p className="review-caption">Link card: <b>{p.songLink.title}</b> <a href={p.songLink.url} target="_blank" rel="noreferrer">{p.songLink.url}</a></p>}
                 {!p.custom && <p className="muted review-file">{p.asset.title || p.asset.filename}{p.sector ? ` · ${p.sector}` : ""}</p>}
                 <WhyThisPost why={p.why} />
-                {reviewable(p) && p.destination === "tiktok" && p.status !== "skipped" && tiktokOpen === p.id && <TiktokCard post={p.tiktok ? p : { ...p, tiktok: tiktokDefaults }} creator={creator} creatorError={creatorError} busy={!!busy} preview={{ brand, assetId: p.asset.id }}
+                {reviewable(p) && p.destination === "tiktok" && p.status !== "skipped" && tiktokOpen === p.id && <TiktokCard post={p.tiktok ? p : { ...p, tiktok: tiktokDefaults }} prefill={!perPostTiktok} creator={creator} creatorError={creatorError} busy={!!busy} preview={{ brand, assetId: p.asset.id }}
                   onApprove={async (settings) => { await run(p.id, { action: "tiktok-approve", id: p.id, ...settings }, "Approved for TikTok with these settings."); setTiktokOpen(null); }} />}
                 {reviewable(p) && <div className="review-actions">
                   {p.status !== "approved" && p.destination !== "tiktok" && <button className="status-chip" disabled={!!busy} onClick={() => run(p.id, { action: "set-status", ids: [p.id], status: "approved" })}>Approve</button>}

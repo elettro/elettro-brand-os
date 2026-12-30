@@ -46,24 +46,31 @@ function VideoPreview({ brand, assetId }: { brand: string; assetId: string }) {
   </div>;
 }
 
-export function TiktokCard({ post, creator, creatorError, busy, onApprove, actionLabel, preview, everyPost }: {
+export function TiktokCard({ post, creator, creatorError, busy, onApprove, actionLabel, preview, everyPost, prefill = false }: {
   post: TiktokCardPost; creator: TiktokCreator | null; creatorError: string | null; busy: boolean;
   onApprove: (settings: TiktokSettings & { disclose: boolean }) => void; actionLabel?: string;
   // Single posts pass their brand and video so the card can play it; the week's shared card has no single video.
   preview?: { brand: string; assetId: string };
   // The set-once card: the choices are saved for every TikTok post of the brand.
   everyPost?: boolean;
+  // Dean's own brands (2026-12-30): with nothing saved yet, Everyone, comments, Duet, Stitch, Disclose and
+  // Your brand start chosen. Everyone only when TikTok offers it: a private TikTok account gets Followers, Friends, Only me. Outside client brands start with everything off.
+  prefill?: boolean;
 }) {
   const saved = post.tiktok;
   // The approver chooses: post it live now (Direct Post) or send it to their TikTok drafts to finish in TikTok.
   const [sendTo, setSendTo] = useState<"live" | "draft">(saved?.sendTo === "draft" ? "draft" : "live");
-  const [privacyLevel, setPrivacy] = useState(saved?.privacyLevel || "");
-  const [allowComment, setComment] = useState(saved?.allowComment ?? false);
-  const [allowDuet, setDuet] = useState(saved?.allowDuet ?? false);
-  const [allowStitch, setStitch] = useState(saved?.allowStitch ?? false);
-  const [disclose, setDisclose] = useState(Boolean(saved?.yourBrand || saved?.brandedContent));
-  const [yourBrand, setYourBrand] = useState(saved?.yourBrand ?? false);
+  const [privacyChoice, setPrivacy] = useState<string | null>(saved?.privacyLevel || null);
+  const [allowComment, setComment] = useState(saved?.allowComment ?? prefill);
+  const [allowDuet, setDuet] = useState(saved?.allowDuet ?? prefill);
+  const [allowStitch, setStitch] = useState(saved?.allowStitch ?? prefill);
+  const [disclose, setDisclose] = useState(saved ? Boolean(saved.yourBrand || saved.brandedContent) : prefill);
+  const [yourBrand, setYourBrand] = useState(saved?.yourBrand ?? prefill);
   const [brandedContent, setBranded] = useState(saved?.brandedContent ?? false);
+
+  // The account's options arrive from TikTok after the first render, so the starting choice is worked out here.
+  const offersEveryone = Boolean(creator?.privacyLevelOptions.includes("PUBLIC_TO_EVERYONE"));
+  const privacyLevel = privacyChoice ?? (prefill && offersEveryone ? "PUBLIC_TO_EVERYONE" : "");
 
   if (creatorError) return <p className="review-warn">TikTok account unavailable: {creatorError}</p>;
   if (!creator) return <p className="muted tiktok-card">Checking the TikTok account…</p>;
@@ -93,6 +100,7 @@ export function TiktokCard({ post, creator, creatorError, busy, onApprove, actio
           disabled={brandedContent && o === "SELF_ONLY"}
           title={brandedContent && o === "SELF_ONLY" ? "Branded content visibility can't be set to private" : undefined}>{PRIVACY[o] || o}</option>)}
       </select>
+      {creator.privacyLevelOptions.includes("FOLLOWER_OF_CREATOR") && !offersEveryone && <span className="muted">This TikTok account is private, so TikTok does not offer Everyone. In the TikTok app, open Settings and privacy, then Privacy, and turn off Private account. Then reload this page.</span>}
     </label>
     <div className="tiktok-toggles">
       <label><input type="checkbox" checked={allowComment && !creator.commentDisabled} disabled={creator.commentDisabled} onChange={(e) => setComment(e.target.checked)} /> Allow comments</label>

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Picker } from "@/components/meta-test-posts";
 import { TiktokCard } from "@/app/review/tiktok-card";
+import { TIKTOK_PER_POST_BRANDS } from "@/lib/tiktok-brand-flow";
 import type { TiktokCreator } from "@/lib/planner-review";
 
 type Asset = Parameters<Parameters<typeof Picker>[0]["onSelect"]>[0];
@@ -63,7 +64,7 @@ export function TiktokPost({ brand }: { brand: string }) {
       <p className="muted" style={{ margin: 0 }}>Selected: <b>{asset.title || asset.filename}</b></p>
       <label className="muted" htmlFor={`tiktok-${brand}-caption`}>Caption</label>
       <textarea id={`tiktok-${brand}-caption`} rows={3} maxLength={2200} value={caption} onChange={(e) => setCaption(e.target.value)} />
-      <TiktokCard post={{ tiktok: null, status: "planned", asset: { durationMs: asset.durationMs } }} creator={creator} creatorError={creatorError}
+      <TiktokCard prefill={!TIKTOK_PER_POST_BRANDS.includes(brand)} post={{ tiktok: null, status: "planned", asset: { durationMs: asset.durationMs } }} creator={creator} creatorError={creatorError}
         busy={busy} preview={{ brand, assetId: asset.id }} actionLabel={busy ? step || "Working…" : "Post to TikTok"} onApprove={(settings) => send(settings)} />
     </>}
     {result?.done && <p className="card">{result.done}{result.profile && <> <a href={result.profile} target="_blank" rel="noreferrer">Open the profile</a></>}</p>}
