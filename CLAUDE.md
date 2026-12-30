@@ -181,9 +181,10 @@ Amplify auto-builds the web app from `develop`. After a merge, do the PR's "AWS 
 - **live**: Instagram Reels, Stories and feed photos; Facebook Reels, Stories and photo / wide-video posts (all through
   `services/meta-lambda`); Threads posts; YouTube Shorts and long-form. Merch posts with no caption fail on purpose instead of going out blank.
 - **TikTok** (Direct Post audit approved 2026-12-30, per Dean): videos are `planning` until the first scheduled public video; photo carousels stay `review` (no verified image host).
-  **Set-once settings** (Dean 2026-12-30, `tiktok-defaults.mjs`; not deployed, never run against the live DB: not verified): each brand picks who can view, comments/Duet/Stitch and disclosure once on
+  **Set-once settings** (Dean 2026-12-30, `tiktok-defaults.mjs`; dev-api **live in DEV 2026-12-30**, a real save not yet seen: not verified): each brand picks who can view, comments/Duet/Stitch and disclosure once on
   Review (`Brand.settings.tiktokDefaults`, action `tiktok-defaults`), and they are stamped on every TikTok post at approval, so Approve week and already approved weeks cover TikTok. On the form, Everyone, comments, Duet, Stitch, Disclose and Your brand start chosen (Dean 2026-12-30; TikTok's guidelines want no defaults), and nothing applies until saved. TikTok offers Everyone only for public accounts; a private one gets Followers, Friends, Only me.
   Neckermann Strom (`TIKTOK_PER_POST_BRANDS`, in both `tiktok-defaults.mjs` and `apps/web/lib/tiktok-brand-flow.ts`) keeps per-post approval, the flow shown in the audit.
+  Logins: one secret per open_id, so a reconnect can leave an old dead one behind; by brand the worker uses the newest working login (EOS-BUG-0012, needs the tiktok Lambda upload). Every login from before 2026-10-28 is dead and needs a reconnect.
   The worker's `TIKTOK_TICK_MODE` now defaults to `direct` (public); set `draft` to send everything to drafts.
 - **planning** (built or test-posting, but nothing has published on schedule yet): Pinterest image and video pins, LinkedIn posts
   (company pages and the Dean Palermo profile; the worker logged four published posts on 2026-11-06/07, so "nothing has published" no longer holds, but not checked which format/account they were), and every carousel format (see below). A format moves to `live` only after one publishes on schedule.

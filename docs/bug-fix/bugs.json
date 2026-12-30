@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-25",
+  "updated_at": "2026-12-30",
   "source_of_truth": "docs/bug-fix/",
   "workflow": "docs/bug-fix/AGENT_WORKFLOW.md",
   "bugs": [
@@ -294,6 +294,31 @@
       "record": "docs/bug-fix/fixed/EOS-BUG-0011.md",
       "symptom": "Multi-photo Pins fail with 'Images must have the same width/height ratios'.",
       "future_repair": "Check the pinterest Lambda holds carousel-images.mjs and node_modules/sharp, and has at least 1024 MB memory."
+    },
+    {
+      "id": "EOS-BUG-0012",
+      "title": "Review says the TikTok login is dead although a working one is stored",
+      "status": "Fixed",
+      "verification": "Pending",
+      "severity": "High",
+      "area": "Connections",
+      "environment": "DEV",
+      "reported_at": "2026-12-30",
+      "fixed_at": "2026-12-30",
+      "verified_at": null,
+      "root_cause": "A reconnect can store a second TikTok login under a new open_id; the lookup by brand took the first stored one, which was dead.",
+      "fix_summary": "The worker tries the brand's newest login first and skips dead ones; Disconnect revokes all of them.",
+      "files_changed": [
+        "services/tiktok-lambda/index.mjs",
+        "tests/tiktok-refresh.test.mjs"
+      ],
+      "commits": [],
+      "related": [
+        "EOS-BUG-0010"
+      ],
+      "record": "docs/bug-fix/fixed/EOS-BUG-0012.md",
+      "symptom": "'TikTok account unavailable: Refresh token is invalid or expired' on Review while the login check says fine.",
+      "future_repair": "Check the tiktok Lambda holds this fix; compare the logins it logs per handle. If every login of the brand is dead, reconnect."
     }
   ]
 }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { needsRefresh, refreshRecord, postRequest, chunkPlan, requestFromPost, postInfo, manualSettings, revokeRecord, revokeTokens, handler } from "../services/tiktok-lambda/index.mjs";
+import { needsRefresh, refreshRecord, postRequest, chunkPlan, requestFromPost, postInfo, manualSettings, revokeRecord, revokeTokens, brandLogins, firstWorkingLogin, handler } from "../services/tiktok-lambda/index.mjs";
 
 const NOW = new Date("2026-10-21T00:00:00Z");
 const app = { clientKey: "key", clientSecret: "secret" };
@@ -220,4 +220,26 @@ test("an approver who picks 'Send to my TikTok drafts' gets a draft even in dire
   assert.equal(requestFromPost(post, "direct").mode, "draft");
   // Without the choice the tick mode decides, as before.
   assert.equal(requestFromPost({ ...post, tiktok: { privacyLevel: "SELF_ONLY" } }, "direct").mode, "direct");
+});
+
+test("a brand with an old dead login uses the newest working one (EOS-BUG-0012)", async () => {
+  const entries = [
+    { SecretId: "a-old", record: { ...record, connectedAt: "2026-10-20T00:00:00Z" } },
+    { SecretId: "b-new", record: { ...record, connectedAt: "2026-10-28T17:16:00Z" } },
+    { SecretId: "c-gone", record: { ...record, connectedAt: "2026-10-30T00:00:00Z", revokedAt: "2026-11-01T00:00:00Z" } },
+    { SecretId: "d-other", record: { ...record, brand: "elettro", connectedAt: "2026-11-05T00:00:00Z" } },
+    { SecretId: "e-undated", record: { ...record } }
+  ];
+  const logins = brandLogins(entries, "stashbox");
+  assert.deepEqual(logins.map((e) => e.SecretId), ["b-new", "a-old", "e-undated"]);
+
+  const dead = new Error("TikTok refresh failed: Refresh token is invalid or expired.");
+  const tried = [];
+  const pick = await firstWorkingLogin(logins, async (e) => { tried.push(e.SecretId); if (e.SecretId === "b-new") throw dead; return e.SecretId; });
+  assert.equal(pick, "a-old");
+  assert.deepEqual(tried, ["b-new", "a-old"]);
+  await assert.rejects(firstWorkingLogin(logins, async () => { throw dead; }), /invalid or expired/);
+  // A network problem says nothing about the login, so it never falls back to an older one.
+  await assert.rejects(firstWorkingLogin(logins, async (e) => { if (e.SecretId === "b-new") throw new Error("fetch failed"); return "a-old"; }), /fetch failed/);
+  assert.equal(await firstWorkingLogin([], async () => "x"), null);
 });
