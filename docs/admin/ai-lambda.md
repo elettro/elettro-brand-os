@@ -21,6 +21,22 @@ dev-api (in VPC) --lambda:InvokeFunction, via the VPC's Lambda endpoint--> elett
   Calendar swaps). With env `AI_FUNCTION_NAME` set it calls this Lambda; without it it calls Bedrock directly (local runs).
 - Any failure throws in the dev-api, and the planner already falls back to rules-only picks and template captions.
 
+## Paying with Claude Console credits instead of AWS (2026-12-31)
+
+A bare model id (`claude-haiku-5-5`) goes to the Claude API (`claude-api.mjs`, official SDK); an id with a prefix (`us.anthropic.…`) still goes to
+Bedrock. So the model id is the switch. Not deployed and never run against the live API yet (not verified).
+
+1. Dean creates a key in the Claude Console (the account that holds the credits) and saves it himself in Parameter Store, us-east-1:
+   name `/elettro-brand-os-dev/anthropic-key`, type SecureString, default key. Never in chat, code or a log.
+2. Role `elettro-brand-os-dev-ai-role`: inline policy `ElettroSecretStore`, `ssm:GetParameter` on that one parameter.
+3. Upload the **Build AI Lambda** artifact to `elettro-brand-os-dev-ai`; add `claude-haiku-5-5` to its env `AI_ALLOWED_MODEL_IDS`.
+4. Test: invoke it with `{"action":"converse-v1","modelId":"claude-haiku-5-5","system":"","user":"Reply with just: OK"}`.
+5. Preview one brand's captions, show Dean, and only on his yes set the dev-api env `EPE_BEDROCK_CURATOR_MODEL_ID=claude-haiku-5-5`
+   (the name is historical). Merge it into the existing variables. It turns on AI picks AND captions, for every brand without
+   `copy.enabled: false` / `curator.enabled: false` in its planner settings. Removing the variable turns it off.
+
+No key, a refused key or no credits left = the call fails and posts get the template captions, as before. A new key is used within five minutes.
+
 ## Status 2026-11-07: running on Haiku 4.5 until AWS enables 5.5
 
 Set up the same day (`scripts/ai-lambda-setup.sh`, root): role `elettro-brand-os-dev-ai-role`, Lambda `elettro-brand-os-dev-ai`,

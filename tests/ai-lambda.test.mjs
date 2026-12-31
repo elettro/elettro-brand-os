@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleEvent, parseRequest, allowedModels, DEFAULT_ALLOWED_MODELS } from "../services/ai-lambda/converse.mjs";
+import { claudeApi } from "../services/ai-lambda/claude-api.mjs";
 import { bedrockInvoke, aiLambdaInvoke } from "../services/dev-api-lambda/curator.mjs";
 
 const HAIKU = "us.anthropic.claude-haiku-5-5";
 const reply = (text) => async () => ({ output: { message: { content: [{ text }] } }, stopReason: "end_turn", usage: { inputTokens: 5, outputTokens: 1 } });
 
-test("ai-lambda: default allow list is Haiku 5.5 inference profiles only", () => {
+test("ai-lambda: default allow list is Haiku 5.5 only", () => {
   assert.deepEqual([...allowedModels({})], DEFAULT_ALLOWED_MODELS);
   assert.deepEqual([...allowedModels({ AI_ALLOWED_MODEL_IDS: " a , b " })], ["a", "b"]);
 });
@@ -67,4 +68,43 @@ test("ai-lambda round trip: dev-api payload is accepted by the AI Lambda", async
     return { Payload: Buffer.from(JSON.stringify(out)) };
   };
   assert.equal(await bedrockInvoke({ modelId: HAIKU, system: "s", user: "u" }, { functionName: "f", lambdaSend }), "hello");
+});
+
+const CLAUDE = "claude-haiku-5-5";
+const ask = { action: "converse-v1", modelId: CLAUDE, system: "guide", user: "hi" };
+const answer = (over = {}) => ({ stop_reason: "end_turn", usage: { input_tokens: 5, output_tokens: 1 }, content: [{ type: "thinking", thinking: "" }, { type: "text", text: "OK" }], ...over });
+const noBedrock = async () => { throw new Error("Bedrock must not be called"); };
+
+test("ai-lambda: a bare claude- model goes to the Claude API, without temperature, and only text comes back", async () => {
+  const seen = {};
+  const send = claudeApi({ readKey: async () => " key \n", createClient: (o) => { seen.client = o; return { messages: { create: async (body) => { seen.body = body; return answer(); } } }; } });
+  const out = await handleEvent(ask, noBedrock, {}, fetch, send);
+  assert.equal(out.ok, true);
+  assert.equal(out.text, "OK");
+  assert.equal(seen.client.apiKey, "key");
+  assert.equal(seen.body.model, CLAUDE);
+  assert.equal("temperature" in seen.body, false);
+  assert.ok(seen.body.max_tokens > 4000);
+  assert.equal(seen.body.system[0].text, "guide");
+});
+
+test("ai-lambda: Claude API trouble is ok:false, and never falls over to Bedrock", async () => {
+  const run = (deps) => handleEvent(ask, noBedrock, {}, fetch, claudeApi({ readKey: async () => "k", ...deps }));
+  assert.match((await run({ readKey: async () => null })).error, /No Claude API key/);
+  assert.match((await run({ createClient: () => ({ messages: { create: async () => answer({ stop_reason: "refusal", content: [] }) } }) })).error, /declined/);
+  assert.match((await run({ createClient: () => ({ messages: { create: async () => { throw new Error("credit balance is too low"); } } }) })).error, /credit balance/);
+  assert.match((await handleEvent(ask, noBedrock, {})).error, /not set up/);
+});
+
+test("ai-lambda: the key is read once per five minutes, and again after a 401", async () => {
+  let reads = 0, clock = 0, status = null;
+  const send = claudeApi({ now: () => clock, readKey: async () => { reads += 1; return "k"; },
+    createClient: () => ({ messages: { create: async () => { if (status) throw Object.assign(new Error("bad key"), { status }); return answer(); } } }) });
+  const req = { modelId: CLAUDE, system: "", user: "u", maxTokens: 10 };
+  await send(req); await send(req);
+  assert.equal(reads, 1);
+  clock = 6 * 60_000; await send(req);
+  assert.equal(reads, 2);
+  status = 401; await assert.rejects(send(req)); status = null; await send(req);
+  assert.equal(reads, 3);
 });

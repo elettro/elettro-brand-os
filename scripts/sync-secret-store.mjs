@@ -2,7 +2,7 @@
 import { copyFileSync } from "node:fs";
 const root = new URL("../", import.meta.url);
 export const COPIES = [
-  ...["bluesky", "dev-api", "dropbox-sync", "dropbox-upload", "gmb", "linkedin", "mastodon", "meta", "pinterest", "secret-store", "snapchat",
+  ...["ai", "bluesky", "dev-api", "dropbox-sync", "dropbox-upload", "gmb", "linkedin", "mastodon", "meta", "pinterest", "secret-store", "snapchat",
     "substack", "threads", "tiktok", "x", "youtube-upload"].map((name) => `services/${name}-lambda/secret-store.mjs`),
   "apps/web/lib/secret-store.mjs"
 ];
