@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand } from "@/lib/secret-store.mjs";
 import { DEV_ORIGIN, canManageConnections, allowedOrigin } from "@/lib/cognito-auth";
 import { REDDIT_BRANDS, REDDIT_TEXT_LIMIT, REDDIT_TITLE_LIMIT, REDDIT_TOKEN_PREFIX, REDDIT_USER_AGENT, freshRedditToken, type RedditAccountTokens } from "@/lib/reddit-connect";
 export const runtime = "nodejs";

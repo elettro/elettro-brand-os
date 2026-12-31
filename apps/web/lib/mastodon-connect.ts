@@ -1,4 +1,4 @@
-import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand } from "@/lib/secret-store.mjs";
 import { DEV_ORIGIN } from "@/lib/cognito-auth";
 
 // Mastodon has no central developer portal: Elettro OS registers one app on the instance (scripts/mastodon-app-setup.sh)

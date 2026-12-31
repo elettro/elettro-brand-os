@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
-import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand } from "@/lib/secret-store.mjs";
 import { DEV_ORIGIN, canManageConnections, allowedOrigin } from "@/lib/cognito-auth";
 import { MASTODON_BRANDS, MASTODON_POST_LIMIT } from "@/lib/mastodon-connect";
 export const runtime = "nodejs";

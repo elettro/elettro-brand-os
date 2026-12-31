@@ -6,7 +6,7 @@
  * Connections is the refresh token's expiry. Tokens go to Secrets Manager (never Postgres).
  */
 import { timingSafeEqual } from "node:crypto";
-import { SecretsManagerClient, PutSecretValueCommand, CreateSecretCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, PutSecretValueCommand, CreateSecretCommand } from "./secret-store.mjs";
 import { ensureTokenExpiryColumn } from "./connection-status.mjs";
 import { expiresAtFrom } from "./linkedin-connect.mjs";
 

@@ -1,4 +1,4 @@
-import { SecretsManagerClient, GetSecretValueCommand, PutSecretValueCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand, PutSecretValueCommand } from "@/lib/secret-store.mjs";
 import { DEV_ORIGIN } from "@/lib/cognito-auth";
 
 // One Elettro OS app in the X developer portal (OAuth 2.0, confidential client, PKCE). Its client id/secret live in

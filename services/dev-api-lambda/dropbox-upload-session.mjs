@@ -1,4 +1,4 @@
-import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand } from "./secret-store.mjs";
 
 // Dropbox content upload sessions. Binary chunks remain on the server side of
 // the Dropbox credential boundary; the browser never receives OAuth tokens.

@@ -23,7 +23,7 @@ import {handleOpsTick} from "./ops-tick.mjs";
 import { handleConnectionStatus, setPlatformMilestone, setTokenExpiry, renameSocialAccount, listSocialAccounts, feedResponse } from "./connection-status.mjs";
 import { handlePostRace } from "./post-race.mjs";
 import { handleAssetFeed } from "./asset-feed.mjs";
-import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
+import { databaseSecretString, forgetDatabaseSecret } from "./db-secret.mjs";
 import { S3Client, PutObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { randomUUID } from "node:crypto";
@@ -52,7 +52,6 @@ import { completePinterestConnect } from "./pinterest-connect.mjs";
 import { handlePlannerReview } from "./planner-review.mjs";
 
 const { Client } = pg;
-const secrets = new SecretsManagerClient({});
 const s3 = new S3Client({});
 const lambdaInvoker = new LambdaClient({});
 
@@ -110,15 +109,7 @@ async function connectDatabase() {
     throw new Error("DB_SECRET_NAME is not configured");
   }
 
-  const response = await secrets.send(
-    new GetSecretValueCommand({ SecretId: secretId })
-  );
-
-  if (!response.SecretString) {
-    throw new Error("Database secret has no SecretString value");
-  }
-
-  const secret = JSON.parse(response.SecretString);
+  const secret = JSON.parse(await databaseSecretString(secretId));
   const host = hostOverride || secret.host;
   const port = Number(secret.port || 5432);
   const database = secret.dbname || secret.database || "postgres";
@@ -140,7 +131,7 @@ async function connectDatabase() {
     query_timeout: 10000
   });
 
-  await client.connect();
+  await client.connect().catch((error) => { forgetDatabaseSecret(error); throw error; });
   return client;
 }
 

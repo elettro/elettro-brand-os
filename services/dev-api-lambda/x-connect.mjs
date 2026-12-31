@@ -7,7 +7,7 @@
  * token itself lives is not verified, so tokenExpiresAt stays NULL for now.
  */
 import { timingSafeEqual } from "node:crypto";
-import { SecretsManagerClient, PutSecretValueCommand, CreateSecretCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, PutSecretValueCommand, CreateSecretCommand } from "./secret-store.mjs";
 import { ensureTokenExpiryColumn } from "./connection-status.mjs";
 
 const secrets = new SecretsManagerClient({});

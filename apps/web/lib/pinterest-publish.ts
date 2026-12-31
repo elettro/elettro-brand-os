@@ -1,4 +1,4 @@
-import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand } from "@/lib/secret-store.mjs";
 import { PublishError, mediaLink, type LibraryAsset } from "@/lib/meta-publish";
 
 // Server only. Pins go to a board on the brand's connected Pinterest account with the access

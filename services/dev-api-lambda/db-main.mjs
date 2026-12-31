@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand } from "./secret-store.mjs";
+import { databaseSecretString, forgetDatabaseSecret } from "./db-secret.mjs";
 import pg from "pg";
 import { withDropboxIdentityTransaction, findDropboxAsset, getDropboxIdentityGuard, DropboxIdentityConflict, dropboxCredentials } from "./dropbox-identity.mjs";
 import { brandFilter, includeShared, SHARED_LIBRARY_SLUG } from "./api-gate.mjs";
@@ -124,16 +125,8 @@ export const handler = async (event = {}) => {
 
   try {
     console.log("[health] starting Secrets Manager lookup");
-    const response = await secrets.send(
-      new GetSecretValueCommand({ SecretId: secretId })
-    );
+    const secret = JSON.parse(await databaseSecretString(secretId));
     console.log("[health] Secrets Manager lookup succeeded");
-
-    if (!response.SecretString) {
-      throw new Error("Database secret has no SecretString value");
-    }
-
-    const secret = JSON.parse(response.SecretString);
     const host = hostOverride || secret.host;
     const port = Number(secret.port || 5432);
     const database = secret.dbname || secret.database || "postgres";
@@ -159,7 +152,7 @@ export const handler = async (event = {}) => {
     });
 
     console.log("[health] starting PostgreSQL connect");
-    await client.connect();
+    await client.connect().catch((error) => { forgetDatabaseSecret(error); throw error; });
     console.log("[health] PostgreSQL connect succeeded");
 
     const requestPath =

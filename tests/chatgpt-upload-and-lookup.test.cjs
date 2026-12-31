@@ -41,7 +41,7 @@ const identityModule=load('apps/web/lib/ai-mcp-dropbox-identity.ts');
 const ELETTRO_ASSET={id:'c2ec7a41-1cb6-43d4-a25b-eae925803b23',brandSlug:'elettro',filename:'epe-web-test.png',
  sourceType:'dropbox',sourcePath:'/1---elettro-brand-os/brands/elettro/test/epe-web-test.png',sourceFileId:'id:UM9GhyUcVDgAAAAAAAMEFg'};
 function gateway(asset){
- return load('apps/web/lib/ai-gateway.ts',{'@aws-sdk/client-secrets-manager':secretsMock,'@/lib/brand-config':{brandConfigs:brands,gatewayBrandConfigs:brands}},
+ return load('apps/web/lib/ai-gateway.ts',{'@/lib/secret-store.mjs':secretsMock,'@/lib/brand-config':{brandConfigs:brands,gatewayBrandConfigs:brands}},
   {fetch:async url=>url.includes('/assets?id=')?json(asset?{ok:true,asset}:{ok:true,asset:null}):json({ok:false},500)});
 }
 for(const action of ['get_asset','inspect_global_dropbox_id','inspect_registered_asset']){
@@ -87,7 +87,7 @@ const ASSET_ID='00112233-4455-6677-8899-aabbccddeeff';
 
 function uploadMocks(gatewayCalls,gatewayBehavior={}){
  return {
-  '@aws-sdk/client-secrets-manager':secretsMock,
+  '@/lib/secret-store.mjs':secretsMock,
   '@/lib/brand-config':{brandConfigs:brands,gatewayBrandConfigs:brands},
   '@/lib/asset-ai-enrichment':{enrichAfterRegistrationIfEnabled:async()=>{(gatewayCalls.enrich||=[]).push(1);return {attempted:false};}},
   '@/lib/ai-mcp-intake':{validChatFile:f=>f,mediaType:()=> 'image/png',
@@ -209,7 +209,7 @@ test('result builders: only uploadComplete is ok, and failures carry no success 
 test('existing-file registration sends validated metadata to the atomic backend and returns its asset ID',async()=>{
  const calls=[];
  const g=load('apps/web/lib/ai-gateway.ts',{
-  '@aws-sdk/client-secrets-manager':secretsMock,
+  '@/lib/secret-store.mjs':secretsMock,
   '@/lib/brand-config':{gatewayBrandConfigs:[{id:'therasbox',dropboxRoot:'/1---elettro-brand-os/brands/therasbox'}]}
  },{fetch:withDropbox(async(url,options)=>{
   calls.push([url,JSON.parse(options.body)]);
@@ -245,7 +245,7 @@ test('MCP HTTP lists registration for scoped writers and dispatches an approved 
  const reader={...writer,permissions:['assets:read']};
  const calls=[];
  const g=load('apps/web/lib/ai-gateway.ts',{
-  '@aws-sdk/client-secrets-manager':secretsMock,
+  '@/lib/secret-store.mjs':secretsMock,
   '@/lib/brand-config':{gatewayBrandConfigs:[{id:'therasbox',dropboxRoot:'/1---elettro-brand-os/brands/therasbox'}]}
  },{fetch:withDropbox(async(_url,options)=>{
   calls.push(JSON.parse(options.body));
@@ -311,7 +311,7 @@ test('registration refuses a file whose identical bytes are already registered, 
  const self={...twin,id:'99999999-2222-4333-8444-555555555555',sourceFileId:'id:file0000001'};
  const calls=[];
  const make=opts=>load('apps/web/lib/ai-gateway.ts',{
-  '@aws-sdk/client-secrets-manager':secretsMock,
+  '@/lib/secret-store.mjs':secretsMock,
   '@/lib/brand-config':{gatewayBrandConfigs:[{id:'therasbox',dropboxRoot:'/1---elettro-brand-os/brands/therasbox'}]}
  },{fetch:withDropbox(async(url,options)=>{
   if(String(url).includes('dropboxFileId='))return json({ok:true,lookupComplete:true,lookupVersion:2,dropboxFileId:'id:file0000001',
@@ -343,7 +343,7 @@ test('move_file renames instead of overwriting, keeps the file ID and relinks th
  const dest=R+'/mr-top-mi-up';
  const calls=[];
  const make=({destEntries,registered=true,moveStatus=200,relinkOk=true})=>load('apps/web/lib/ai-gateway.ts',{
-  '@aws-sdk/client-secrets-manager':secretsMock,
+  '@/lib/secret-store.mjs':secretsMock,
   '@/lib/brand-config':{gatewayBrandConfigs:[{id:'stashbox',dropboxRoot:'/1---elettro-brand-os/brands/stashbox'}]}
  },{fetch:async(url,options)=>{
   const u=String(url);

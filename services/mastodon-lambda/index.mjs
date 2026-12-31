@@ -1,4 +1,4 @@
-import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand } from "./secret-store.mjs";
 import { LambdaClient, InvokeCommand } from "@aws-sdk/client-lambda";
 import { collectForStatus } from "./metrics.mjs";
 

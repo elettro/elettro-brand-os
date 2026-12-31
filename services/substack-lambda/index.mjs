@@ -1,4 +1,4 @@
-import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand } from "./secret-store.mjs";
 import { LambdaClient, InvokeCommand } from "@aws-sdk/client-lambda";
 
 // Substack worker for Elettro OS. Runs outside the VPC (it needs substack.com and Dropbox) and is only invoked

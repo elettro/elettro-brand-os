@@ -7,7 +7,7 @@
  * (the token ends only if the owner revokes the app).
  */
 import { timingSafeEqual } from "node:crypto";
-import { SecretsManagerClient, PutSecretValueCommand, CreateSecretCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, PutSecretValueCommand, CreateSecretCommand } from "./secret-store.mjs";
 import { ensureTokenExpiryColumn } from "./connection-status.mjs";
 
 const secrets = new SecretsManagerClient({});

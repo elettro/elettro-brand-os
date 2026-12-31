@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand } from "@/lib/secret-store.mjs";
 import { DEV_ORIGIN, authenticated, allowedOrigin } from "@/lib/cognito-auth";
 import { LINKEDIN_API_VERSION, LINKEDIN_BRANDS, littleText } from "@/lib/linkedin-connect";
 export const runtime = "nodejs";

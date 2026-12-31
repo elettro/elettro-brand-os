@@ -7,7 +7,7 @@
  * as-is: GBP posting waits on the business-intelligence layer.
  */
 import { timingSafeEqual } from "node:crypto";
-import { SecretsManagerClient, PutSecretValueCommand, CreateSecretCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, PutSecretValueCommand, CreateSecretCommand } from "./secret-store.mjs";
 
 const secrets = new SecretsManagerClient({});
 const TOKEN_SECRET_PREFIX = "elettro-brand-os-dev/gmb/";
