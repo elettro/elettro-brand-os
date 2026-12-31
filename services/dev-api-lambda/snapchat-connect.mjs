@@ -8,7 +8,7 @@
  * Snap does not document a refresh-token lifetime, so no reconnect date is stored (tokenExpiresAt stays empty).
  */
 import { timingSafeEqual } from "node:crypto";
-import { SecretsManagerClient, PutSecretValueCommand, CreateSecretCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, PutSecretValueCommand, CreateSecretCommand } from "./secret-store.mjs";
 import { ensureTokenExpiryColumn } from "./connection-status.mjs";
 
 const secrets = new SecretsManagerClient({});

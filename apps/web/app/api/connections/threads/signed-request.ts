@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand } from "@/lib/secret-store.mjs";
 import { THREADS_OAUTH_SECRET, verifySignedRequest } from "@/lib/threads-connect";
 
 const secrets = new SecretsManagerClient({ region: "us-east-1" });

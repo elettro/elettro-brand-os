@@ -1,7 +1,7 @@
 import { connectKeyHeaders } from "@/lib/dev-api-key";
 import { enrichAfterRegistrationIfEnabled } from "@/lib/asset-ai-enrichment";
 import {createHash} from "node:crypto";
-import {SecretsManagerClient,GetSecretValueCommand} from "@aws-sdk/client-secrets-manager";
+import {SecretsManagerClient,GetSecretValueCommand} from "@/lib/secret-store.mjs";
 import {gatewayBrandConfigs} from "@/lib/brand-config";
 import {executeAiGateway,GatewayError} from "@/lib/ai-gateway";
 import {validChatFile,verifyIntakePlan,mediaType,type ChatFile} from "@/lib/ai-mcp-intake";

@@ -1,4 +1,4 @@
-import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand } from "@/lib/secret-store.mjs";
 import { META_GRAPH_VERSION } from "@/lib/meta-connect";
 import { reviewCall } from "@/lib/planner-review";
 

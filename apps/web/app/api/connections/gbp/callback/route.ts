@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand } from "@/lib/secret-store.mjs";
 import { DEV_ORIGIN, authenticated, serverSetting, unseal } from "@/lib/cognito-auth";
 import { GBP_CALLBACK, GBP_LOCATION_TITLES, GBP_STATE_COOKIE } from "@/lib/gbp-connect";
 export const runtime = "nodejs";

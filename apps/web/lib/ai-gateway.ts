@@ -1,5 +1,5 @@
 import { connectKeyHeaders } from "@/lib/dev-api-key";
-import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand } from "@/lib/secret-store.mjs";
 import { gatewayBrandConfigs, SHARED_LIBRARY_ID } from "@/lib/brand-config";
 import { cleanFileName, extensionOf, nextFreeName, sameContentMatches, sameContentMessage, type SameContentMatch } from "@/lib/ai-mcp-file-move";
 

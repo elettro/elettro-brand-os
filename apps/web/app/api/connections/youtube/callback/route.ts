@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand } from "@/lib/secret-store.mjs";
 import { DEV_ORIGIN, canManageConnections, serverSetting, unseal } from "@/lib/cognito-auth";
 import { YOUTUBE_CALLBACK, YOUTUBE_STATE_COOKIE } from "@/lib/youtube-connect";
 export const runtime = "nodejs";

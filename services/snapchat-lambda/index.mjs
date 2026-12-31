@@ -1,5 +1,5 @@
 import { createCipheriv, randomBytes } from "node:crypto";
-import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand, PutSecretValueCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand, PutSecretValueCommand } from "./secret-store.mjs";
 import { LambdaClient, InvokeCommand } from "@aws-sdk/client-lambda";
 
 // Snapchat worker for Elettro OS (Snap Public Profile API, https://businessapi.snapchat.com). Runs outside the VPC and is only

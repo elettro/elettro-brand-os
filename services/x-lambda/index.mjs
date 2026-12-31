@@ -1,4 +1,4 @@
-import { SecretsManagerClient, GetSecretValueCommand, PutSecretValueCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand, PutSecretValueCommand } from "./secret-store.mjs";
 import { LambdaClient, InvokeCommand } from "@aws-sdk/client-lambda";
 
 // X (Twitter) worker for Elettro OS. Runs outside the VPC (it needs api.x.com and Dropbox) and is only invoked

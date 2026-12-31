@@ -4,7 +4,7 @@ import { brandConfigs } from "@/lib/brand-config";
 import { authenticated, allowedOrigin } from "@/lib/cognito-auth";
 export const dynamic = "force-dynamic";
 const API_BASE = process.env.BRAND_OS_API_BASE_URL || process.env.NEXT_PUBLIC_BRAND_OS_API_BASE_URL || "https://zkjngy7rdd.execute-api.us-east-1.amazonaws.com";
-import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand } from "@/lib/secret-store.mjs";
 const secrets = new SecretsManagerClient({region:"us-east-1"});
 
 // List Dropbox directly at the selected brand root. Never delegate navigation

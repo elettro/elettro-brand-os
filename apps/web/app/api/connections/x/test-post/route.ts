@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand } from "@/lib/secret-store.mjs";
 import { DEV_ORIGIN, canManageConnections, allowedOrigin } from "@/lib/cognito-auth";
 import { X_BRANDS, X_POST_LIMIT, X_TOKEN_PREFIX, freshXToken, type XAccountTokens } from "@/lib/x-connect";
 export const runtime = "nodejs";

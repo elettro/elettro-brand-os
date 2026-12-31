@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand } from "@/lib/secret-store.mjs";
 import { DEV_ORIGIN, canManageConnections, cookieSettings, seal, serverSetting, unseal } from "@/lib/cognito-auth";
 import { LINKEDIN_CALLBACK, LINKEDIN_PAGE_BRANDS, LINKEDIN_PICK_COOKIE, LINKEDIN_STATE_COOKIE } from "@/lib/linkedin-connect";
 import { adminPages, completePageConnect, pagesTokenFor } from "@/lib/linkedin-pages";

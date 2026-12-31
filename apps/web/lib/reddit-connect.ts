@@ -1,4 +1,4 @@
-import { SecretsManagerClient, GetSecretValueCommand, PutSecretValueCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand, PutSecretValueCommand } from "@/lib/secret-store.mjs";
 import { DEV_ORIGIN } from "@/lib/cognito-auth";
 
 // One Elettro OS "web app" in Reddit's app registry (reddit.com/prefs/apps). Its client id/secret live in Secrets Manager

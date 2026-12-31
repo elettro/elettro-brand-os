@@ -1,0 +1,9 @@
+{
+  "name": "@elettro/secret-store-lambda",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "zip -r elettro-brand-os-dev-secret-store.zip index.mjs secret-store.mjs package.json"
+  }
+}

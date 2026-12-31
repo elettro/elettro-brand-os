@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand } from "@/lib/secret-store.mjs";
 import { DEV_ORIGIN, authenticated, serverSetting, unseal } from "@/lib/cognito-auth";
 import { META_CALLBACK, META_GRAPH_VERSION, META_STATE_COOKIE, type MetaPage, pickPage } from "@/lib/meta-connect";
 export const runtime = "nodejs";

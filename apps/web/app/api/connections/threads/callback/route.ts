@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand } from "@/lib/secret-store.mjs";
 import { DEV_ORIGIN, authenticated, serverSetting, unseal } from "@/lib/cognito-auth";
 import { THREADS_APP_ID, THREADS_CALLBACK, THREADS_OAUTH_SECRET, THREADS_STATE_COOKIE } from "@/lib/threads-connect";
 export const runtime = "nodejs";

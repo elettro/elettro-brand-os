@@ -1,4 +1,4 @@
-import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand } from "@/lib/secret-store.mjs";
 import { DEV_ORIGIN } from "@/lib/cognito-auth";
 
 // TikTok for Developers → org "Elettro" → app "Elettro OS" (7698722090002810901), sandbox "Elettro OS Dev".

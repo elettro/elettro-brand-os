@@ -1,4 +1,4 @@
-import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand } from "@/lib/secret-store.mjs";
 import { DEV_ORIGIN } from "@/lib/cognito-auth";
 
 // Snap Public Profile API. The OAuth app is created in the Snap Business Dashboard (Business Details), NOT the Developer Portal,

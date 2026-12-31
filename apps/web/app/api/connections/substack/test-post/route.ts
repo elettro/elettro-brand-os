@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand, ListSecretsCommand } from "@/lib/secret-store.mjs";
 import { DEV_ORIGIN, canManageConnections, allowedOrigin } from "@/lib/cognito-auth";
 import { SUBSTACK_BODY_LIMIT, SUBSTACK_BRANDS, SUBSTACK_SECRET_PREFIX, SUBSTACK_TITLE_LIMIT, substackPublish } from "@/lib/substack-connect";
 export const runtime = "nodejs";

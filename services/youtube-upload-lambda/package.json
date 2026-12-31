@@ -4,10 +4,11 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build": "zip -r elettro-brand-os-dev-youtube-upload.zip index.mjs metrics.mjs"
+    "build": "zip -r elettro-brand-os-dev-youtube-upload.zip index.mjs secret-store.mjs metrics.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-secrets-manager": "^3.910.0",
+    "@aws-sdk/client-ssm": "^3.910.0",
     "@aws-sdk/client-lambda": "^3.910.0"
   }
 }

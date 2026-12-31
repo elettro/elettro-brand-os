@@ -1,4 +1,4 @@
-import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
+import { SecretsManagerClient, GetSecretValueCommand } from "@/lib/secret-store.mjs";
 import { DEV_ORIGIN, serverSetting } from "@/lib/cognito-auth";
 import { LINKEDIN_API_VERSION, LINKEDIN_CALLBACK, LINKEDIN_PAGES_SECRET_ID } from "@/lib/linkedin-connect";
 
