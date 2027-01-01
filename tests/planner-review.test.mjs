@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handlePlannerReview, reviewWindow } from "../services/dev-api-lambda/planner-review.mjs";
@@ -354,13 +355,15 @@ test("set-once TikTok settings: who can view must be chosen, then they are saved
   assert.equal(JSON.parse(restamp.params[1]).fromDefaults, true);
 });
 
-test("a client brand that approves post by post cannot save set-once TikTok settings", async () => {
+test("Neckermann Strom saves set-once TikTok settings like every other brand", async () => {
   process.env.CONNECTIONS_API_SHARED_SECRET = KEY;
-  const { tiktokDefaultsOf } = await import("../services/dev-api-lambda/tiktok-defaults.mjs");
-  assert.equal(tiktokDefaultsOf({ slug: "neckermann-strom", settings: { tiktokDefaults: SAVED } }), null);
+  const { TIKTOK_PER_POST_BRANDS, tiktokDefaultsOf } = await import("../services/dev-api-lambda/tiktok-defaults.mjs");
+  assert.deepEqual(tiktokDefaultsOf({ slug: "neckermann-strom", settings: { tiktokDefaults: SAVED } }), SAVED);
   const client = withBrand("neckermann-strom", {})(fakeClient([]));
   const r = await callReview(client, { brand: "neckermann-strom", action: "tiktok-defaults", ...SAVED });
-  assert.equal(r.statusCode, 409);
+  assert.equal(r.statusCode, 200);
+  const web = readFileSync(new URL("../apps/web/lib/tiktok-brand-flow.ts", import.meta.url), "utf8");
+  assert.ok(web.includes(`TIKTOK_PER_POST_BRANDS: string[] = ${JSON.stringify(TIKTOK_PER_POST_BRANDS)}`), "the web list matches the API's");
 });
 
 test("Approve week stamps the saved TikTok settings first; without saved settings TikTok waits as before", async () => {

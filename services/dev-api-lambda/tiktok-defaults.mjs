@@ -6,10 +6,11 @@
  * TikTok button, or the planner filling an already approved week). Nothing is ever pre-picked by Elettro OS: until a
  * brand saves its choice, TikTok posts wait for their settings exactly as before.
  *
- * Outside client brands stay out: the approved audit shows them approving each TikTok post by itself.
+ * Every brand works this way since 2027-01-01 (Dean). A brand listed below would approve each TikTok post by itself,
+ * as Neckermann Strom did until then.
  */
 // Keep in step with apps/web/lib/tiktok-brand-flow.ts.
-export const TIKTOK_PER_POST_BRANDS = ["neckermann-strom"];
+export const TIKTOK_PER_POST_BRANDS = [];
 
 /** The brand's saved TikTok settings, or null (never saved, or a brand that approves post by post). */
 export function tiktokDefaultsOf(brand) {
