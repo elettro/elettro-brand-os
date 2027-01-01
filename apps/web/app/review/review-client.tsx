@@ -184,6 +184,16 @@ export function ReviewClient({ initial }: { initial: ReviewList }) {
   // The brand's set-once TikTok settings; every TikTok post is approved with them.
   const tiktokDefaults = list.tiktokDefaults || null;
   const [editTiktokDefaults, setEditTiktokDefaults] = useState(false);
+  // The box folds to one line (Dean, 2027-01-01): folded from the start once settings are saved, and a box
+  // minimized before that stays folded in this browser.
+  const [tiktokFolded, setTiktokFolded] = useState(Boolean(list.tiktokDefaults));
+  const foldKey = `review-tiktok-folded:${brand}`;
+  useEffect(() => { try { if (localStorage.getItem(foldKey)) setTiktokFolded(true); } catch { /* private window: nothing remembered */ } }, [foldKey]);
+  function foldTiktok(fold: boolean) {
+    setTiktokFolded(fold);
+    if (fold) setEditTiktokDefaults(false);
+    try { if (fold) localStorage.setItem(foldKey, "1"); else localStorage.removeItem(foldKey); } catch { /* private window: lasts for this visit only */ }
+  }
   const [creator, setCreator] = useState<TiktokCreator | null>(null);
   const [creatorError, setCreatorError] = useState<string | null>(null);
   useEffect(() => {
@@ -345,8 +355,12 @@ export function ReviewClient({ initial }: { initial: ReviewList }) {
     {notice && <p className="card review-notice">{notice}</p>}
 
     {tiktokConnected && !perPostTiktok && <section className="card tiktok-week">
-      <div className="eyebrow">TikTok settings for every post</div>
-      {tiktokDefaults && !editTiktokDefaults ? <>
+      <div className="tiktok-fold-head">
+        <div className="eyebrow">TikTok settings for every post</div>
+        {tiktokFolded && <span className="muted">{tiktokDefaults ? "Saved" : "Not saved yet: TikTok posts wait for these"}</span>}
+        <button type="button" className="status-chip" aria-expanded={!tiktokFolded} onClick={() => foldTiktok(!tiktokFolded)}>{tiktokFolded ? "Show" : "Minimize"}</button>
+      </div>
+      {tiktokFolded ? null : tiktokDefaults && !editTiktokDefaults ? <>
         <p style={{ margin: 0 }}>{describeTiktok(tiktokDefaults)}</p>
         <p className="muted" style={{ margin: 0 }}>Every TikTok post is approved with these settings, including when you press Approve week. One post can still have its own under its TikTok settings.</p>
         <div className="review-actions"><button className="status-chip" disabled={!!busy} onClick={() => setEditTiktokDefaults(true)}>Change</button></div>
@@ -356,7 +370,7 @@ export function ReviewClient({ initial }: { initial: ReviewList }) {
           creator={creator} creatorError={creatorError} busy={!!busy} actionLabel="Save for every TikTok post"
           onApprove={async (settings) => {
             const saved = await run("tiktok-defaults", { action: "tiktok-defaults", ...settings, maxDurationSec: creator?.maxVideoPostDurationSec }, "TikTok settings saved for every post.");
-            if (saved) setEditTiktokDefaults(false);
+            if (saved) foldTiktok(true);
           }} />
         {editTiktokDefaults && <div className="review-actions">
           <button className="status-chip" disabled={!!busy} onClick={() => setEditTiktokDefaults(false)}>Cancel</button>
