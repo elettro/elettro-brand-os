@@ -5,7 +5,7 @@ Severity: High
 Area: Publishing
 Environment: DEV
 Date reported: 2026-12-24
-Date fixed: 2026-12-24 (code; not live until the bluesky Lambda is uploaded)
+Date fixed: 2026-12-24 (live in DEV since 2026-12-24 15:06 UTC; all four Bluesky logins still working on 2027-01-01)
 Date verified:
 Reported by: Dean
 
@@ -55,7 +55,7 @@ date ends once, so the page shows "Expired: reconnect to keep posting". PR 507's
 
 ## Verification
 
-Two unit tests, failing without the fix. Not verified live: needs the Lambda upload, a reconnect of each brand, and a few weeks
+Two unit tests, failing without the fix. Live since 2026-12-24, all four brands reconnected and no dead Bluesky login up to 2027-01-01; full proof needs a few weeks
 without "Refresh token replayed" in the log.
 
 ## Regression risk
