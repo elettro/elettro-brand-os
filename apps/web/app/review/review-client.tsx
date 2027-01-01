@@ -194,6 +194,13 @@ export function ReviewClient({ initial }: { initial: ReviewList }) {
     if (fold) setEditTiktokDefaults(false);
     try { if (fold) localStorage.setItem(foldKey, "1"); else localStorage.removeItem(foldKey); } catch { /* private window: lasts for this visit only */ }
   }
+  const tiktokBox = useRef<HTMLElement>(null);
+  // Approve week with only TikTok posts left and no saved settings: bring up the box that lets it cover them.
+  function askForTiktokSettings() {
+    foldTiktok(false);
+    setNotice("The posts left to review are TikTok posts. Save the TikTok settings once, then press Approve week again.");
+    tiktokBox.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
   const [creator, setCreator] = useState<TiktokCreator | null>(null);
   const [creatorError, setCreatorError] = useState<string | null>(null);
   useEffect(() => {
@@ -354,7 +361,7 @@ export function ReviewClient({ initial }: { initial: ReviewList }) {
 
     {notice && <p className="card review-notice">{notice}</p>}
 
-    {tiktokConnected && !perPostTiktok && <section className="card tiktok-week">
+    {tiktokConnected && !perPostTiktok && <section className="card tiktok-week" ref={tiktokBox}>
       <div className="tiktok-fold-head">
         <div className="eyebrow">TikTok settings for every post</div>
         {tiktokFolded && <span className="muted">{tiktokDefaults ? "Saved" : "Not saved yet: TikTok posts wait for these"}</span>}
@@ -409,9 +416,10 @@ export function ReviewClient({ initial }: { initial: ReviewList }) {
           {weekApproved && <span className="review-status approved">Week approved</span>}
           <span className="muted">{w.posts.length ? `${approved} approved · ${planned} to review · ${skipped} skipped` : "Nothing planned yet"}</span>
           <div className="review-actions">
-            {(planned > tiktokToReview || (tiktokDefaults && tiktokApprovable.length > 0)) && <button className="status-chip" disabled={!!busy}
+            {/* Shown whenever a post waits (Dean 2027-01-01). When only TikTok posts without saved settings are left, it opens the settings box instead. */}
+            {planned > 0 && <button className="status-chip" disabled={!!busy}
               title={`Approves every network's posts this week; posts added to the week later are approved too. TikTok posts are approved ${perPostTiktok ? "one at a time, from each post's TikTok settings" : tiktokDefaults ? "with your saved TikTok settings" : "once you save the TikTok settings above"}.`}
-              onClick={() => run("week", { action: "approve-range", from: w.start, to: w.end },
+              onClick={() => planned === tiktokToReview && !tiktokDefaults && !perPostTiktok && tiktokConnected ? askForTiktokSettings() : run("week", { action: "approve-range", from: w.start, to: w.end },
                 (r) => `Week of ${w.start} approved: every post goes out at its time, including any added later.${r?.tiktokWaiting ? ` ${r.tiktokWaiting} TikTok post${r.tiktokWaiting === 1 ? "" : "s"} still to approve: ${perPostTiktok ? "one at a time from each post's TikTok settings" : tiktokDefaults ? "swap clips that are too long for TikTok" : "save the TikTok settings above first"}.` : ""}`)}>Approve week</button>}
             {w.end >= today && (weekApproved || w.posts.some((p) => ["planned", "approved", "skipped", "failed"].includes(p.status))) && <button className="status-chip" disabled={!!busy}
               title="Deletes this week's posts that haven't gone out yet and un-approves the week. Published and queued posts stay."
